@@ -13,7 +13,7 @@ Konu: Restoran paket servis sistemi (FTGO, *Microservices Patterns* – C. Richa
 | Veritabanı | Tek PostgreSQL sunucusu, servis başına ayrı DB ve kullanıcı · Order History için MongoDB |
 | Mesajlaşma | Kafka (KRaft) + Kafka UI |
 | Güvenilirlik | Transactional outbox (polling publisher) + idempotent consumer |
-| Saga | Create Order Saga, orkestrasyon tabanlı (Order Service içinde) |
+| Saga | Create Order ve Cancel Order sagaları, orkestrasyon tabanlı (Order Service içinde) |
 | API Gateway | Traefik (yönlendirme, ForwardAuth, rate limit, CORS) |
 | Service discovery | Docker provider (platform tarafından sağlanan discovery) |
 | Cache | Redis – restoran/menü okumaları |
@@ -31,6 +31,7 @@ Konu: Restoran paket servis sistemi (FTGO, *Microservices Patterns* – C. Richa
 - **Aşama planı kısa ve sade olur:** Karmaşık dil ve gereksiz detay kullanılmaz. Plan, yapılacak işin mantığını anlatmaya odaklanır.
 - **Soru sorulur:** Planlamada nasıl uygulanacağıyla ilgili sorular sorulur. Karar gerektiren her yerde sormaktan çekinilmez.
 - **Kararlar katı değildir:** Yukarıdaki "Kararlar" tablosu gerekirse değiştirilebilir, ama değişiklik önce sorulur ve onay alınmadan yapılmaz.
+- **`rapor.md` her aşamada güncellenir:** Aşama bitmeden, o aşamada verilen kararlar (gerekçe ve alternatifleriyle), karşılaşılan sorunlar ve çözümleri, rapora eklenmesi gerekenler `rapor.md`'ye yazılır ve aşamanın commit'ine dahil edilir.
 
 ## Aşamalar
 
