@@ -3,7 +3,48 @@ name: ftgo
 # Ortak altyapı. İş servisleri sonraki aşamalarda bu dosyaya eklenir.
 # Servisler Traefik'e yalnızca Docker label'larıyla kayıt olur (Docker provider = service discovery).
 
+# Tüm Python servislerinin ortak ayarları (chassis). Servis bloğu bunu `<<: *service` ile alır.
+x-service: &service
+  restart: unless-stopped
+  networks: [ftgo]
+  depends_on:
+    postgres:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD-SHELL", "python -c \"import os,urllib.request; urllib.request.urlopen('http://localhost:8000' + os.environ['API_PREFIX'] + '/health/ready', timeout=3)\""]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 20s
+  deploy:
+    resources:
+      limits:
+        memory: 192m
+
 services:
+
+  # ---------------------------------------------------------------- servisler
+
+  auth:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: auth
+    environment:
+      SERVICE_NAME: auth
+      API_PREFIX: /api/auth
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://auth:${AUTH_DB_PASSWORD:?Variable not set}@postgres:5432/auth
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.auth.rule=PathPrefix(`/api/auth`)
+      - traefik.http.routers.auth.entrypoints=http
+      - traefik.http.services.auth.loadbalancer.server.port=8000
+
+  # -------------------------------------------------------------- altyapı
+
 
   traefik:
     image: traefik:v3.7

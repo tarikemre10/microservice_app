@@ -7,7 +7,7 @@ Konu: Restoran paket servis sistemi (FTGO, *Microservices Patterns* – C. Richa
 
 | Konu | Karar |
 |---|---|
-| Dil / iskelet | Python + FastAPI; `full-stack-fastapi-template` servis iskeleti (microservice chassis) olarak kullanılır |
+| Dil / iskelet | Python 3.13 + FastAPI (uv workspace, SQLAlchemy 2.0 async); `full-stack-fastapi-template` servis iskeleti (microservice chassis) olarak kullanılır |
 | İş servisleri | Consumer, Restaurant, Order, Kitchen, Accounting, Delivery |
 | Destek servisleri | Auth (JWT), Order History (CQRS) |
 | Veritabanı | Tek PostgreSQL sunucusu, servis başına ayrı DB ve kullanıcı · Order History için MongoDB |
@@ -39,7 +39,7 @@ Konu: Restoran paket servis sistemi (FTGO, *Microservices Patterns* – C. Richa
 
 ### Faz 1 – Altyapı
 - [x] **1. Repo ve altyapı iskeleti:** `git init`, klasör yapısı, `.env.example`, Makefile. Compose'da Traefik, Kafka + Kafka UI, Postgres, MongoDB, Redis ve Jaeger ayağa kalkar.
-- [ ] **2. Ortak chassis – çekirdek:** Template backend'inden `libs/common` ve servis şablonu çıkarılır: config, DB/Alembic, JSON log + correlation id, health endpoint'leri, Dockerfile. Örnek bir servisle doğrulanır.
+- [x] **2. Ortak chassis – çekirdek:** Template backend'inden `libs/common` ve servis şablonu çıkarılır: config, DB/Alembic, JSON log + correlation id, health endpoint'leri, Dockerfile. Örnek bir servisle doğrulanır.
 - [ ] **3. Ortak chassis – mesajlaşma:** Kafka producer/consumer, event zarfı (envelope) şeması, outbox tablosu + polling publisher, idempotent consumer, komut/cevap (command/reply) yardımcıları.
 
 ### Faz 2 – Servisler

@@ -1,0 +1,46 @@
+[project]
+name = "ftgo"
+version = "0.1.0"
+description = "FTGO mikroservis projesi – uv workspace kökü"
+requires-python = ">=3.13"
+# Kök proje tüm workspace üyelerine bağlıdır; böylece `uv sync` hepsini tek ortama kurar.
+dependencies = [
+    "ftgo-common",
+    "auth-service",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "httpx>=0.28",
+    "ruff>=0.9",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+# Yeni servisler buraya eklenir.
+members = [
+    "libs/common",
+    "services/auth",
+]
+
+[tool.uv.sources]
+ftgo-common = { workspace = true }
+auth-service = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["libs", "services"]
+addopts = "--import-mode=importlib"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["full-stack-fastapi-template-master"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]

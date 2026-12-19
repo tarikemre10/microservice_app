@@ -1,0 +1,24 @@
+[project]
+name = "ftgo-common"
+version = "0.1.0"
+description = "FTGO microservice chassis: config, DB, log, health, app factory"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
+    "pydantic-settings>=2.7",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ftgo_common"]
+
+[tool.uv]
+# Kaynak kod değişince paket yeniden derlensin (yoksa Docker imajına eski sürüm girer).
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }]
