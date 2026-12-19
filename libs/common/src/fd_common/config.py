@@ -10,6 +10,7 @@ class BaseServiceSettings(BaseSettings):
     SERVICE_NAME: str
     API_PREFIX: str
     DATABASE_URL: str | None = None
+    KAFKA_BOOTSTRAP_SERVERS: str | None = None
     LOG_LEVEL: str = "INFO"
 
     @field_validator("API_PREFIX")

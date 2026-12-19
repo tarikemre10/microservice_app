@@ -1,0 +1,86 @@
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI
+
+from fd_common.config import BaseServiceSettings
+from fd_common.context import set_service_name
+from fd_common.db import Database
+from fd_common.health import ReadinessCheck, health_router
+from fd_common.logging import configure_logging
+from fd_common.messaging.consumer import MessageConsumer
+from fd_common.messaging.kafka import create_producer, kafka_readiness
+from fd_common.messaging.publisher import OutboxPublisher
+from fd_common.middleware import CorrelationIdMiddleware
+
+Hook = Callable[[FastAPI], Awaitable[None]]
+
+
+def create_app(
+    settings: BaseServiceSettings,
+    routers: Iterable[APIRouter] = (),
+    consumers: Iterable[MessageConsumer] = (),
+    on_startup: Iterable[Hook] = (),
+    on_shutdown: Iterable[Hook] = (),
+    readiness_checks: dict[str, ReadinessCheck] | None = None,
+) -> FastAPI:
+    """Bir servisin FastAPI uygulamasını chassis ile birlikte kurar.
+
+    Log, correlation id, health uçları, DB bağlantısı, Kafka producer, outbox publisher ve
+    consumer'ların yaşam döngüsü burada bağlanır; servis yalnızca kendi router'larını,
+    consumer'larını ve hook'larını verir.
+    """
+    configure_logging(settings.SERVICE_NAME, settings.LOG_LEVEL)
+    set_service_name(settings.SERVICE_NAME)
+    prefix = settings.API_PREFIX
+    startup_hooks, shutdown_hooks = list(on_startup), list(on_shutdown)
+    consumer_list = list(consumers)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.settings = settings
+        app.state.readiness_checks = dict(readiness_checks or {})
+        db = Database(settings.DATABASE_URL) if settings.DATABASE_URL else None
+        app.state.db = db
+        if db is not None:
+            app.state.readiness_checks.setdefault("database", db.ping)
+
+        producer = publisher = None
+        if settings.KAFKA_BOOTSTRAP_SERVERS:
+            producer = await create_producer(settings.KAFKA_BOOTSTRAP_SERVERS)
+            app.state.readiness_checks.setdefault("kafka", kafka_readiness(producer))
+            if db is not None:
+                publisher = OutboxPublisher(db, producer, settings.SERVICE_NAME)
+                await publisher.start()
+                for consumer in consumer_list:
+                    await consumer.start(db, settings.KAFKA_BOOTSTRAP_SERVERS)
+        app.state.producer = producer
+
+        for hook in startup_hooks:
+            await hook(app)
+        try:
+            yield
+        finally:
+            for hook in reversed(shutdown_hooks):
+                await hook(app)
+            if producer is not None:
+                for consumer in consumer_list:
+                    await consumer.stop()
+                if publisher is not None:
+                    await publisher.stop()
+                await producer.stop()
+            if db is not None:
+                await db.dispose()
+
+    app = FastAPI(
+        title=f"Food Delivery App – {settings.SERVICE_NAME} service",
+        lifespan=lifespan,
+        docs_url=f"{prefix}/docs",
+        openapi_url=f"{prefix}/openapi.json",
+        redoc_url=None,
+    )
+    app.add_middleware(CorrelationIdMiddleware)
+    app.include_router(health_router(), prefix=prefix)
+    for router in routers:
+        app.include_router(router, prefix=prefix)
+    return app

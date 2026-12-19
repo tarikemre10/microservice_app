@@ -1,7 +1,7 @@
-# FTGO Mikroservis Projesi – Uygulama Planı
+# Food Delivery App – Uygulama Planı
 
 BLM5126 dönem projesi · Son teslim: **28 Aralık 2026, 16:50**
-Konu: Restoran paket servis sistemi (FTGO, *Microservices Patterns* – C. Richardson)
+Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microservices Patterns* – C. Richardson)
 
 ## Kararlar
 
@@ -41,7 +41,7 @@ Konu: Restoran paket servis sistemi (FTGO, *Microservices Patterns* – C. Richa
 ### Faz 1 – Altyapı
 - [x] **1. Repo ve altyapı iskeleti:** `git init`, klasör yapısı, `.env.example`, Makefile. Compose'da Traefik, Kafka + Kafka UI, Postgres, MongoDB, Redis ve Jaeger ayağa kalkar.
 - [x] **2. Ortak chassis – çekirdek:** Template backend'inden `libs/common` ve servis şablonu çıkarılır: config, DB/Alembic, JSON log + correlation id, health endpoint'leri, Dockerfile. Örnek bir servisle doğrulanır.
-- [ ] **3. Ortak chassis – mesajlaşma:** Kafka producer/consumer, event zarfı (envelope) şeması, outbox tablosu + polling publisher, idempotent consumer, komut/cevap (command/reply) yardımcıları.
+- [x] **3. Ortak chassis – mesajlaşma:** Kafka producer/consumer, event zarfı (envelope) şeması, outbox tablosu + polling publisher, idempotent consumer, komut/cevap (command/reply) yardımcıları.
 
 ### Faz 2 – Servisler
 - [ ] **4. Auth servisi + gateway güvenliği:** Rollü kullanıcılar, kayıt/giriş, JWT. Traefik ForwardAuth ile doğrulama yapılır, servislere kullanıcı/rol header'ı geçer.

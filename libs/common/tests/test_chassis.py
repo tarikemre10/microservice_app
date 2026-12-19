@@ -3,9 +3,9 @@ import logging
 
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
-from ftgo_common import BaseServiceSettings, create_app
-from ftgo_common.context import request_id_var
-from ftgo_common.logging import JsonFormatter
+from fd_common import BaseServiceSettings, create_app
+from fd_common.context import request_id_var
+from fd_common.logging import JsonFormatter
 
 
 def make_settings(**overrides: str) -> BaseServiceSettings:

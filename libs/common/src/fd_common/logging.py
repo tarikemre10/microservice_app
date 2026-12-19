@@ -3,7 +3,7 @@ import logging
 import sys
 from datetime import UTC, datetime
 
-from ftgo_common.context import request_id_var
+from fd_common.context import request_id_var
 
 # LogRecord'un standart alanları; bunların dışındakiler (extra=...) JSON'a eklenir.
 _STANDARD_ATTRS = set(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {

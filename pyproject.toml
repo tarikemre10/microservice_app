@@ -1,11 +1,11 @@
 [project]
-name = "ftgo"
+name = "food-delivery"
 version = "0.1.0"
-description = "FTGO mikroservis projesi – uv workspace kökü"
+description = "Food Delivery App – uv workspace kökü"
 requires-python = ">=3.13"
 # Kök proje tüm workspace üyelerine bağlıdır; böylece `uv sync` hepsini tek ortama kurar.
 dependencies = [
-    "ftgo-common",
+    "fd-common",
     "auth-service",
 ]
 
@@ -28,7 +28,7 @@ members = [
 ]
 
 [tool.uv.sources]
-ftgo-common = { workspace = true }
+fd-common = { workspace = true }
 auth-service = { workspace = true }
 
 [tool.pytest.ini_options]

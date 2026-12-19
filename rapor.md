@@ -16,7 +16,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 
 | # | Karar | Değerlendirilen alternatifler | Gerekçe |
 |---|---|---|---|
-| K1 | Konu: **FTGO restoran paket servis sistemi** (kitabın örneği) | E-ticaret, sohbet uygulaması | Raporun her bölümünün kitapta karşılığı var (Böl. 2: ayrıştırma, Böl. 4: saga, Böl. 5: aggregate, Böl. 7: CQRS, Böl. 8: gateway, Böl. 11: gözlemlenebilirlik). Önceki CQRS ödevi de FTGO'nun Order History görünümüne dayanıyordu. Elimizdeki e-ticaret projesi sadece CRUD ve senkron REST'ti; sohbet uygulaması ise 5 servise doğal olarak bölünmüyordu. |
+| K1 | Konu: **restoran paket servis sistemi**, kitaptaki FTGO örneği temel alınarak | E-ticaret, sohbet uygulaması | Raporun her bölümünün kitapta karşılığı var (Böl. 2: ayrıştırma, Böl. 4: saga, Böl. 5: aggregate, Böl. 7: CQRS, Böl. 8: gateway, Böl. 11: gözlemlenebilirlik). Önceki CQRS ödevi de FTGO'nun Order History görünümüne dayanıyordu. Elimizdeki e-ticaret projesi sadece CRUD ve senkron REST'ti; sohbet uygulaması ise 5 servise doğal olarak bölünmüyordu. |
 | K2 | `full-stack-fastapi-template` **servis iskeleti (chassis)** olarak kullanılır, olduğu gibi kullanılmaz | Template'in üzerine doğrudan yazmak | Template bir monolit (tek backend, tek DB). Üzerine yazılsaydı sonuç mikroservis olmazdı. Kitabın *Microservice chassis* deseni (s. 379) ortak altyapının bir iskeletten alınmasını önerir. Template MIT lisanslı; raporda ve README'de kaynak gösterilecek. |
 | K3 | Ayrı klasör (`microservice_app/`), template'ten seçerek kopyalama | Template klasöründe çalışmak | Yapı uymuyordu (tek backend). Gereksiz dosyaları temizlemek kopyalamaktan uzun sürerdi. Ayrıca kendi katkımız ve template'ten gelen parçalar net ayrışıyor ve kendi git geçmişimiz oluyor. |
 | K4 | Dil: **Python + FastAPI** | Java/Spring Boot, Node.js | Template Python. Daha hızlı geliştirme, arayüz ve Docker kurulumu hazır. 9 günlük süreye uygun. |
@@ -76,6 +76,25 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K43 | İstek logunu chassis middleware'i yazar; healthcheck istekleri **DEBUG** seviyesinde | 10 saniyede bir gelen healthcheck logları gerçek trafiği boğmasın. |
 | K44 | **Python 3.13** (3.14 yerine) | Bkz. S5. |
 
+### 1.5 Aşama 3 – Mesajlaşma
+
+| # | Karar | Değerlendirilen alternatifler | Gerekçe |
+|---|---|---|---|
+| K45 | Proje adı **Food Delivery App** (kodda `fooddelivery`, ortak paket `fd_common`). Kitaptaki FTGO örneği sadece kaynak olarak anılır. | FTGO adını kullanmak | Proje kitabın örneğinin kopyası değil, o örnekten yola çıkan kendi tasarımımız. |
+| K46 | Kafka istemcisi: **aiokafka doğrudan**, üstüne kendi ince katmanımız | FastStream | Outbox, idempotency ve elle offset commit tamamen bizim kontrolümüzde; raporda iç işleyiş açıkça anlatılabilir. |
+| K47 | Tüm mesajlar için **ortak zarf (envelope)**: `message_id`, `type`, `kind` (event/command/reply), `source`, `occurred_at`, `payload`, `request_id`; komutlarda `saga_id` + `reply_to`, cevaplarda `saga_id` + `outcome` | Her mesaj türü için serbest JSON | Tek consumer kodu her mesajı işleyebilir. Kitaptaki komut/cevap modeli (Böl. 3–4) zarfa gömülü. `message_id` idempotency'nin, `saga_id` saga'nın anahtarı. |
+| K48 | Kafka mesaj anahtarı = **aggregate id** (komutlarda saga id) | Anahtarsız (round-robin) | Aynı anahtar aynı partition'a gider; bir siparişin mesajları sırayla işlenir. |
+| K49 | **Gönderme = outbox'a yazma** (`publish_event`, `send_command`, `reply`); doğrudan Kafka'ya yazan API yok | Servislerin producer'ı doğrudan kullanması | Yanlışlıkla outbox'ı atlayan kod yazılamaz; transactional messaging her yerde garanti. |
+| K50 | Outbox'ı **tek yayıncı** taşır: Postgres **advisory lock**'u alan kopya lider olur, düşerse kilit bağlantıyla birlikte serbest kalır ve diğeri devralır | Paralel yayın (`SKIP LOCKED`) | Aynı aggregate'in mesajlarının gönderim sırası korunur (saga için kritik). Ek koordinasyon bileşeni (ZooKeeper vb.) gerekmez. |
+| K51 | Yayınlanan outbox satırları **işaretlenir** (`published_at`), 1 günden eskiler 5 dakikada bir silinir | Yayınlanınca hemen silmek | Hata ayıklama ve demoda outbox tablosu gösterilebilir. Tablo büyümez. |
+| K52 | Producer `acks=all` + `enable_idempotence=True` | Varsayılan ayarlar | Broker'ın mesajı yazdığı onaylanmadan "gönderildi" sayılmaz; yeniden denemelerde Kafka'da kopya oluşmaz. |
+| K53 | Consumer: `processed_messages` kaydı + handler **aynı DB transaction'ında**, Kafka offset'i **DB commit'inden sonra elle** commit edilir | Otomatik offset commit | At-least-once teslim + tekrarların atlanması = etkin olarak tam bir kez işleme. Handler hata verirse hem iş verisi hem de handler'ın yazdığı outbox satırları geri alınır. |
+| K54 | Handler hatası: 3 deneme (artan bekleme), sonra loglanıp geçilir | Sonsuz deneme; hemen DLQ | Sonsuz deneme partition'ı kilitler. DLQ ve retry topic'i Aşama 12'de eklenecek. |
+| K55 | Correlation id mesajla taşınır: gönderirken `request_id` zarfa ve header'a yazılır, alan taraf contextvar'a geri yükler | Sadece HTTP'de correlation id | Bir HTTP isteğinin tetiklediği tüm mesajlar ve handler logları aynı id ile izlenir. |
+| K56 | Outbox tabloları ortak `Base` üzerinde; her servis migration'ında `create_messaging_tables()` çağırır | Her servisin tabloyu kendisinin tanımlaması | Şema tek yerde; her servisin kendi veritabanında kendi outbox'ı olur (database per service bozulmaz). |
+| K57 | Servisler `kafka-init` başarıyla bitmeden başlamaz (`service_completed_successfully`) | Sadece Kafka healthy olmasını beklemek | Otomatik topic oluşturma kapalı olduğu için topic'ler hazır olmadan consumer başlamamalı. |
+| K58 | Entegrasyon testleri **çalışan compose altyapısını** kullanır; her test geçici DB ve rastgele topic açıp siler, altyapı yoksa atlanır | Testcontainers | Ek bağımlılık ve RAM maliyeti yok. Testler gerçek Postgres (advisory lock, `ON CONFLICT`) ve gerçek Kafka davranışını doğrular. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -90,9 +109,12 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S6 | 2 | Kök proje workspace üyelerine bağlı olmadığı için `uv sync` ortak kütüphaneyi kurmadı. | Kök `pyproject.toml` tüm üyeleri bağımlılık olarak listeler. |
 | S7 | 2 | `--no-access-log` verildiği halde istek logları ikileniyordu. Bizim log ayarımız uvicorn'un kapattığı access logger'ı yeniden açıyordu. | `uvicorn.access` logger'ı kapatıldı; istek logunu tek noktadan middleware yazar. |
 | S8 | 2 | Docker imajına ortak kütüphanenin **eski sürümü** giriyordu. uv, yerel paketleri sadece `pyproject.toml` değişince yeniden derliyordu. | Her pakete `cache-keys = [pyproject.toml, src/**/*.py]` eklendi. |
+| S9 | 3 | Proje adının değişmesiyle compose proje adı, network ve Kafka cluster id'si değişti; eski volume'lar yeni cluster id ile uyumsuz kalacaktı. | Eski stack volume'larıyla kapatıldı ve sıfırdan kuruldu. Cluster id, Kafka'nın beklediği 22 karakterlik biçime getirildi (`fooddelivery-kraft-001`). |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
+- Outbox sırası satır id'sine göredir. İki ayrı transaction **aynı aggregate** için eşzamanlı yazarsa commit sırası ile id sırası farklı olabilir. Pratikte aggregate satırı güncellenirken kilitlendiği için bu durum oluşmaz; raporda sınır olarak belirtilecek.
+- Handler 3 denemede de başarısız olursa mesaj şimdilik sadece loglanıp atlanıyor (DLQ Aşama 12'de).
 
 ---
 
@@ -112,6 +134,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Kaynak: `docs/messaging.md`: Order, Ticket ve Delivery durum makineleri, saga adımları.
 - Diyagramlar: servis bazında aggregate/sınıf diyagramları, durum makineleri, Create Order ve Cancel Order saga sequence diyagramları.
 - Anlatılacak kitap kavramları: aggregate, domain event, semantic lock, compensatable/pivot/retriable işlemler.
+- Mesajlaşma altyapısı (Aşama 3): mesaj zarfı yapısı (tablo), outbox → polling publisher → Kafka → idempotent consumer akışı için bir sequence diyagramı, lider seçimi (advisory lock) için kısa açıklama. Kaynak: `libs/common/src/fd_common/messaging/`.
+- Teslim garantisi tartışması: at-least-once + idempotent consumer = etkin olarak exactly-once (K52, K53).
 
 ### 3.4 Mimari tasarım
 - Kaynak: `docs/services.md`: servis listesi, sahip olunan veri, API'ler, işbirlikleri, altyapı bileşenleri.

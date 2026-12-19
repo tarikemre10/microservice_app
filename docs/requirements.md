@@ -1,7 +1,7 @@
 # Gereksinimler
 
 ## 1. Konu tanımı
-FTGO (Food To Go), müşterilerin restoranlardan yemek siparişi verdiği, restoranların siparişleri hazırladığı ve kuryelerin teslim ettiği bir paket servis sistemidir. Sistem mikroservis mimarisiyle; her iş yeteneği ayrı bir servis, her servis kendi veritabanına sahip olacak şekilde tasarlanır. Model: *Microservices Patterns* (C. Richardson), Bölüm 2.
+**Food Delivery App**, müşterilerin restoranlardan yemek siparişi verdiği, restoranların siparişleri hazırladığı ve kuryelerin teslim ettiği bir paket servis sistemidir. Sistem mikroservis mimarisiyle; her iş yeteneği ayrı bir servis, her servis kendi veritabanına sahip olacak şekilde tasarlanır. Model: *Microservices Patterns* (C. Richardson) kitabındaki FTGO (Food To Go) örneği, Bölüm 2.
 
 ## 2. Aktörler
 

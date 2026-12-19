@@ -15,7 +15,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.26 /uv /uvx /bin/
 ARG SERVICE
 ENV SERVICE=${SERVICE}
 
-# Bağımlılıklar + workspace paketleri (ftgo-common ve servis) sanal ortama kurulur.
+# Bağımlılıklar + workspace paketleri (fd-common ve servis) sanal ortama kurulur.
 # Repo salt-okunur bağlanır; uv önbelleği build'ler arasında korunur.
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=.,target=/src \

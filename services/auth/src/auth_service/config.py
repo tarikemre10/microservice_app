@@ -1,4 +1,4 @@
-from ftgo_common import BaseServiceSettings
+from fd_common import BaseServiceSettings
 
 
 class Settings(BaseServiceSettings):

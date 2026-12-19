@@ -1,4 +1,4 @@
-# FTGO – Mikroservis Paket Servis Sistemi
+# Food Delivery App – Mikroservis Paket Servis Sistemi
 
 BLM5126 İleri Yazılım Mimarisi dönem projesi. Plan: [plan.md](plan.md) · Analiz: [docs/](docs/)
 

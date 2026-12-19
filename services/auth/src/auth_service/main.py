@@ -1,4 +1,4 @@
-from ftgo_common import create_app
+from fd_common import create_app
 
 from auth_service.config import settings
 

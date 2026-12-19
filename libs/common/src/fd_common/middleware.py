@@ -5,11 +5,11 @@ import uuid
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ftgo_common.context import request_id_var
+from fd_common.context import request_id_var
 
 HEADER = b"x-request-id"
 _VALID_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
-logger = logging.getLogger("ftgo.request")
+logger = logging.getLogger("fd.request")
 
 
 class CorrelationIdMiddleware:

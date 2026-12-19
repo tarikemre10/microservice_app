@@ -1,14 +1,14 @@
 [project]
 name = "auth-service"
 version = "0.1.0"
-description = "FTGO auth service: kayıt, giriş, JWT"
+description = "Food Delivery App auth service: kayıt, giriş, JWT"
 requires-python = ">=3.13"
 dependencies = [
-    "ftgo-common",
+    "fd-common",
 ]
 
 [tool.uv.sources]
-ftgo-common = { workspace = true }
+fd-common = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

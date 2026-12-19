@@ -1,4 +1,4 @@
-name: ftgo
+name: fooddelivery
 
 # Ortak altyapı. İş servisleri sonraki aşamalarda bu dosyaya eklenir.
 # Servisler Traefik'e yalnızca Docker label'larıyla kayıt olur (Docker provider = service discovery).
@@ -6,10 +6,12 @@ name: ftgo
 # Tüm Python servislerinin ortak ayarları (chassis). Servis bloğu bunu `<<: *service` ile alır.
 x-service: &service
   restart: unless-stopped
-  networks: [ftgo]
+  networks: [fooddelivery]
   depends_on:
     postgres:
       condition: service_healthy
+    kafka-init:
+      condition: service_completed_successfully
   healthcheck:
     test: ["CMD-SHELL", "python -c \"import os,urllib.request; urllib.request.urlopen('http://localhost:8000' + os.environ['API_PREFIX'] + '/health/ready', timeout=3)\""]
     interval: 10s
@@ -36,6 +38,7 @@ services:
       SERVICE_NAME: auth
       API_PREFIX: /api/auth
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DATABASE_URL: postgresql+asyncpg://auth:${AUTH_DB_PASSWORD:?Variable not set}@postgres:5432/auth
     labels:
       - traefik.enable=true
@@ -51,7 +54,7 @@ services:
     command:
       - --providers.docker
       - --providers.docker.exposedbydefault=false
-      - --providers.docker.network=ftgo
+      - --providers.docker.network=fooddelivery
       - --entrypoints.http.address=:80
       - --api.dashboard=true
       - --api.insecure=true
@@ -72,14 +75,14 @@ services:
       resources:
         limits:
           memory: 128m
-    networks: [ftgo]
+    networks: [fooddelivery]
 
   kafka:
     image: apache/kafka:3.9.1
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-ftgo-kraft-cluster-0001}
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-fooddelivery-kraft-001}
       KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:${KAFKA_EXTERNAL_PORT:-9094}
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
@@ -108,7 +111,7 @@ services:
       resources:
         limits:
           memory: 768m
-    networks: [ftgo]
+    networks: [fooddelivery]
 
   # Kısa ömürlü: topic'leri oluşturur ve çıkar.
   kafka-init:
@@ -123,7 +126,7 @@ services:
     volumes:
       - ./infra/kafka/create-topics.sh:/scripts/create-topics.sh:ro
     restart: "no"
-    networks: [ftgo]
+    networks: [fooddelivery]
 
   kafka-ui:
     image: ghcr.io/kafbat/kafka-ui:v1.3.0
@@ -131,7 +134,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      KAFKA_CLUSTERS_0_NAME: ftgo
+      KAFKA_CLUSTERS_0_NAME: fooddelivery
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
       JAVA_OPTS: -Xmx256m
     ports:
@@ -140,7 +143,7 @@ services:
       resources:
         limits:
           memory: 512m
-    networks: [ftgo]
+    networks: [fooddelivery]
 
   postgres:
     image: postgres:18
@@ -170,7 +173,7 @@ services:
       resources:
         limits:
           memory: 512m
-    networks: [ftgo]
+    networks: [fooddelivery]
 
   mongo:
     image: mongo:8
@@ -195,7 +198,7 @@ services:
       resources:
         limits:
           memory: 512m
-    networks: [ftgo]
+    networks: [fooddelivery]
 
   redis:
     image: redis:8-alpine
@@ -213,7 +216,7 @@ services:
       resources:
         limits:
           memory: 128m
-    networks: [ftgo]
+    networks: [fooddelivery]
 
   jaeger:
     image: jaegertracing/jaeger:2.10.0
@@ -223,11 +226,11 @@ services:
       resources:
         limits:
           memory: 256m
-    networks: [ftgo]
+    networks: [fooddelivery]
 
 networks:
-  ftgo:
-    name: ftgo
+  fooddelivery:
+    name: fooddelivery
 
 volumes:
   kafka-data:

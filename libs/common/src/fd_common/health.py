@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 # İsim -> hata fırlatırsa "hazır değil" sayılan async kontrol.
 ReadinessCheck = Callable[[], Awaitable[None]]
-logger = logging.getLogger("ftgo.health")
+logger = logging.getLogger("fd.health")
 
 
 def health_router() -> APIRouter:
