@@ -1,0 +1,144 @@
+# Mesajlaşma, Sagalar ve Durum Makineleri
+
+## 1. Mesaj türleri (kitap, Bölüm 3)
+
+| Tür | Ne zaman | Alıcı |
+|---|---|---|
+| **Event** | Bir şey oldu (`OrderApproved`). Yayınlayan, kimin dinlediğini bilmez. | İlgilenen tüm servisler (pub/sub) |
+| **Komut** | Saga orkestratörü bir servisten iş ister (`CreateTicket`). | Tek bir servis |
+| **Cevap** | Komutun sonucu: `SUCCESS` veya `FAILURE` (+ neden). | Order servisindeki saga orkestratörü |
+
+Tüm mesajlar transactional outbox ile gönderilir. Her mesajın benzersiz bir `message_id`'si vardır; alıcılar aynı mesajı ikinci kez işlemez (idempotent consumer). Kafka mesaj anahtarı aggregate id'sidir, böylece aynı siparişe ait mesajlar sırayla işlenir.
+
+## 2. Kafka topic'leri
+
+| Topic | İçerik | Yazan |
+|---|---|---|
+| `auth.events` | `UserRegistered` | auth |
+| `restaurant.events` | `RestaurantCreated`, `MenuRevised` | restaurant |
+| `order.events` | `OrderCreated`, `OrderApproved`, `OrderRejected`, `OrderCancelled` | order |
+| `kitchen.events` | `TicketAccepted`, `TicketPreparationStarted`, `TicketReadyForPickup` | kitchen |
+| `delivery.events` | `DeliveryScheduled`, `CourierAssigned`, `DeliveryPickedUp`, `DeliveryDelivered` | delivery |
+| `consumer.commands` | `VerifyConsumer` | order (saga) |
+| `kitchen.commands` | `CreateTicket`, `ApproveTicket`, `RejectTicket`, `BeginCancelTicket`, `ConfirmCancelTicket` | order (saga) |
+| `accounting.commands` | `AuthorizeCard`, `ReverseAuthorization` | order (saga) |
+| `order.saga-replies` | Tüm komutların cevapları | consumer, kitchen, accounting |
+
+## 3. Create Order Saga (orkestrasyon)
+Kitaptaki Tablo 4.1 ile aynıdır. Orkestratör Order servisindedir; kendi adımlarını (1 ve 6) yerel olarak yapar.
+
+| # | Servis | İşlem | Compensation | Tür |
+|---|---|---|---|---|
+| 1 | order | Siparişi `APPROVAL_PENDING` oluştur | `rejectOrder` → `REJECTED` | compensatable |
+| 2 | consumer | `VerifyConsumer` | – | salt okuma |
+| 3 | kitchen | `CreateTicket` → `CREATE_PENDING` | `RejectTicket` → `CREATE_REJECTED` | compensatable |
+| 4 | accounting | `AuthorizeCard` | – | **pivot** |
+| 5 | kitchen | `ApproveTicket` → `AWAITING_ACCEPTANCE` | – | retriable |
+| 6 | order | Siparişi `APPROVED` yap | – | retriable |
+
+Hata durumunda tamamlanmış compensatable adımlar ters sırayla geri alınır. Örneğin 4. adımda kart reddedilirse: `RejectTicket` → sipariş `REJECTED`.
+
+```mermaid
+sequenceDiagram
+    participant O as Order (orkestratör)
+    participant C as Consumer
+    participant K as Kitchen
+    participant A as Accounting
+    O->>O: Order APPROVAL_PENDING
+    O->>C: VerifyConsumer
+    C-->>O: SUCCESS
+    O->>K: CreateTicket
+    K-->>O: SUCCESS (ticketId)
+    O->>A: AuthorizeCard
+    A-->>O: SUCCESS / FAILURE
+    alt kart onaylandı
+        O->>K: ApproveTicket
+        O->>O: Order APPROVED
+    else kart reddedildi
+        O->>K: RejectTicket
+        O->>O: Order REJECTED
+    end
+```
+
+## 4. Cancel Order Saga (orkestrasyon)
+Sadece restoran kabul etmeden önce iptal edilebilir. Kitaptaki *semantic lock* karşı önlemi kullanılır: iptal sürerken sipariş `CANCEL_PENDING`, ticket da `CANCEL_PENDING` durumunda kilitlidir. Bu sırada restoran siparişi kabul edemez.
+
+| # | Servis | İşlem | Compensation | Tür |
+|---|---|---|---|---|
+| 1 | order | Siparişi `CANCEL_PENDING` yap | Siparişi `APPROVED`'a geri al | compensatable |
+| 2 | kitchen | `BeginCancelTicket` (ticket kabul edildiyse **başarısız**) | – | **pivot** |
+| 3 | accounting | `ReverseAuthorization` | – | retriable |
+| 4 | kitchen | `ConfirmCancelTicket` → `CANCELLED` | – | retriable |
+| 5 | order | Siparişi `CANCELLED` yap | – | retriable |
+
+## 5. Event kataloğu
+
+| Event | Önemli alanlar | Dinleyenler |
+|---|---|---|
+| `UserRegistered` | userId, role, name, email | consumer, delivery |
+| `RestaurantCreated` | restaurantId, ownerUserId, name, address, minimumOrderAmount, menu | order, kitchen, delivery |
+| `MenuRevised` | restaurantId, menu | order |
+| `OrderCreated` | orderId, consumerId, restaurantId, restaurantName, lineItems, total, deliveryAddress | order-history |
+| `OrderApproved` / `OrderRejected` / `OrderCancelled` | orderId, (reason) | order-history |
+| `TicketAccepted` | orderId, restaurantId, readyBy | delivery, order-history |
+| `TicketPreparationStarted` | orderId | order-history |
+| `TicketReadyForPickup` | orderId | delivery, order-history |
+| `DeliveryScheduled` | deliveryId, orderId | order-history |
+| `CourierAssigned` | deliveryId, orderId, courierName | order-history |
+| `DeliveryPickedUp` | deliveryId, orderId | kitchen, order-history |
+| `DeliveryDelivered` | deliveryId, orderId | order-history |
+
+## 6. Durum makineleri
+
+**Order**
+```mermaid
+stateDiagram-v2
+    [*] --> APPROVAL_PENDING
+    APPROVAL_PENDING --> APPROVED : saga başarılı
+    APPROVAL_PENDING --> REJECTED : saga başarısız
+    APPROVED --> CANCEL_PENDING : cancel
+    CANCEL_PENDING --> CANCELLED : iptal onaylandı
+    CANCEL_PENDING --> APPROVED : iptal reddedildi
+```
+
+**Ticket**
+```mermaid
+stateDiagram-v2
+    [*] --> CREATE_PENDING
+    CREATE_PENDING --> AWAITING_ACCEPTANCE : ApproveTicket
+    CREATE_PENDING --> CREATE_REJECTED : RejectTicket
+    AWAITING_ACCEPTANCE --> ACCEPTED : restoran kabul etti
+    AWAITING_ACCEPTANCE --> CANCEL_PENDING : BeginCancelTicket
+    CANCEL_PENDING --> CANCELLED : ConfirmCancelTicket
+    ACCEPTED --> PREPARING
+    PREPARING --> READY_FOR_PICKUP
+    READY_FOR_PICKUP --> PICKED_UP : DeliveryPickedUp
+```
+
+**Delivery**
+```mermaid
+stateDiagram-v2
+    [*] --> WAITING_FOR_COURIER : TicketAccepted
+    WAITING_FOR_COURIER --> COURIER_ASSIGNED : müsait kurye bulundu
+    COURIER_ASSIGNED --> PICKED_UP : kurye teslim aldı (ticket hazırsa)
+    PICKED_UP --> DELIVERED : kurye teslim etti
+```
+
+## 7. Order History'de müşterinin gördüğü durum
+Order History, birden fazla servisin event'lerini birleştirerek müşteriye tek bir durum gösterir. Bu bilgi tek bir servise sorulamaz; CQRS'in gerekçesi budur.
+
+Event'ler farklı topic'lerden geldiği için sırası karışabilir (örn. `CourierAssigned`, `TicketPreparationStarted`'dan önce gelebilir). Bu yüzden view sipariş, ticket ve teslimat durumlarını ayrı alanlarda tutar. Gösterilen durum, ulaşılan **en ileri aşamaya** göre hesaplanır; geç gelen eski bir event durumu geri almaz.
+
+| Ulaşılan aşama (event) | Gösterilen durum |
+|---|---|
+| `OrderCreated` | Onay bekliyor |
+| `OrderApproved` | Restoranın onayı bekleniyor |
+| `OrderRejected` | Reddedildi |
+| `OrderCancelled` | İptal edildi |
+| `TicketAccepted` | Restoran kabul etti (hazır olma saati) |
+| `TicketPreparationStarted` | Hazırlanıyor |
+| `TicketReadyForPickup` | Hazır, kurye alacak |
+| `DeliveryPickedUp` | Yolda |
+| `DeliveryDelivered` | Teslim edildi |
+
+Kurye bilgisi (`DeliveryScheduled`, `CourierAssigned`) hazırlıkla paralel ilerlediği için ana duruma değil, ayrı bir "kurye" alanına yazılır (örn. "Kurye bekleniyor" / "Kurye: Ali").

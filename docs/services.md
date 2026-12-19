@@ -1,0 +1,60 @@
+# Servisler
+
+Ayrıştırma **iş yeteneğine göre** yapılır (kitap, Bölüm 2.2.2). Her servis kendi verisinin sahibidir; başka bir servisin veritabanına erişmez. Başka servise ait veriye ihtiyaç duyan servis, o verinin bir kopyasını (replica) event'lerle güncel tutar.
+
+## 1. Servis listesi
+
+| Servis | Sorumluluk | Sahip olduğu veri | Veritabanı |
+|---|---|---|---|
+| auth | Kayıt, giriş, JWT üretme/doğrulama | User (e-posta, parola hash, rol) | PostgreSQL |
+| consumer | Müşteri profili, "müşteri sipariş verebilir mi?" kontrolü | Consumer | PostgreSQL |
+| restaurant | Restoran ve menü yönetimi | Restaurant, MenuItem | PostgreSQL + Redis cache |
+| order | Sipariş oluşturma/iptal, **saga orkestratörü** | Order, OrderLineItem, saga durumu, restoran menüsü kopyası | PostgreSQL |
+| kitchen | Ticket yaşam döngüsü (mutfak) | Ticket, restoran sahipliği kopyası | PostgreSQL |
+| accounting | Ödeme yetkilendirme simülasyonu | Payment | PostgreSQL |
+| delivery | Kurye yönetimi, teslimat planlama ve takibi | Courier, Delivery, restoran adresi kopyası | PostgreSQL |
+| order-history | Müşterinin sipariş geçmişi (CQRS okuma modeli) | OrderHistoryView | MongoDB |
+
+## 2. Dış API'ler (Traefik üzerinden)
+Tüm istekler `/api/...` ile gateway'den girer. `auth/register`, `auth/login` ve restoran listeleme dışındaki tüm uçlar JWT ister. Rol kontrolünü her servis, gateway'in geçtiği `X-User-Id` / `X-User-Role` header'larıyla yapar.
+
+| Servis | Uç | Rol | Operasyon |
+|---|---|---|---|
+| auth | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` | herkes | register, login |
+| auth | `GET /api/auth/verify` | gateway (iç) | ForwardAuth doğrulaması |
+| consumer | `GET /api/consumers/me` | müşteri | profil |
+| restaurant | `GET /api/restaurants`, `GET /api/restaurants/{id}` | herkes | findRestaurants, getRestaurant (cache'li) |
+| restaurant | `POST /api/restaurants`, `GET /api/restaurants/mine`, `PUT /api/restaurants/{id}/menu` | restoran | createRestaurant, reviseMenu |
+| order | `POST /api/orders`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel` | müşteri | createOrder, cancelOrder |
+| kitchen | `GET /api/kitchen/tickets` | restoran | findTickets |
+| kitchen | `POST /api/kitchen/tickets/{id}/accept`, `.../preparing`, `.../ready` | restoran | acceptOrder, notePreparationStarted, noteOrderReadyForPickup |
+| accounting | `GET /api/accounting/payments/{orderId}` | müşteri | ödeme durumu (bilgi amaçlı) |
+| delivery | `PUT /api/delivery/couriers/me/availability`, `GET /api/delivery/deliveries/mine` | kurye | setCourierAvailability, findMyDeliveries |
+| delivery | `POST /api/delivery/deliveries/{id}/pickup`, `.../deliver` | kurye | noteDeliveryPickedUp, noteDeliveryDelivered |
+| order-history | `GET /api/order-history`, `GET /api/order-history/{orderId}` | müşteri | findOrderHistory, getOrderDetails |
+
+## 3. İşbirlikleri
+Servisler birbirine **senkron HTTP çağrısı yapmaz**. Tüm işbirliği Kafka üzerinden yürür (ayrıntılar `messaging.md`'de).
+
+| Servis | Gönderdiği | Dinlediği |
+|---|---|---|
+| auth | `UserRegistered` | – |
+| consumer | saga cevapları | `UserRegistered` (müşteri profili oluşturur), saga komutları |
+| restaurant | `RestaurantCreated`, `MenuRevised` | – |
+| order | `Order*` event'leri, saga komutları | `Restaurant*`/`Menu*` (menü kopyası), saga cevapları |
+| kitchen | `Ticket*` event'leri, saga cevapları | `RestaurantCreated` (sahiplik), `DeliveryPickedUp`, saga komutları |
+| accounting | saga cevapları | saga komutları |
+| delivery | `Delivery*` event'leri | `UserRegistered` (kurye profili), `RestaurantCreated` (adres), `TicketAccepted`, `TicketReadyForPickup` |
+| order-history | – | `Order*`, `Ticket*`, `Delivery*` event'leri |
+
+## 4. Altyapı bileşenleri
+
+| Bileşen | Görev |
+|---|---|
+| Traefik | API gateway: yönlendirme, ForwardAuth, rate limit, CORS; Docker üzerinden servis keşfi |
+| Kafka (KRaft) + Kafka UI | Event ve komut mesajlaşması, mesaj akışının izlenmesi |
+| PostgreSQL | Servis başına ayrı veritabanı |
+| MongoDB | Order History okuma modeli |
+| Redis | Restoran/menü cache |
+| Jaeger | Dağıtık izleme (OpenTelemetry) |
+| Frontend (React) | Müşteri, restoran ve kurye ekranları |
