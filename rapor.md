@@ -95,6 +95,20 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K57 | Servisler `kafka-init` başarıyla bitmeden başlamaz (`service_completed_successfully`) | Sadece Kafka healthy olmasını beklemek | Otomatik topic oluşturma kapalı olduğu için topic'ler hazır olmadan consumer başlamamalı. |
 | K58 | Entegrasyon testleri **çalışan compose altyapısını** kullanır; her test geçici DB ve rastgele topic açıp siler, altyapı yoksa atlanır | Testcontainers | Ek bağımlılık ve RAM maliyeti yok. Testler gerçek Postgres (advisory lock, `ON CONFLICT`) ve gerçek Kafka davranışını doğrular. |
 
+### 1.6 Aşama 4 – Auth servisi ve gateway güvenliği
+
+| # | Karar | Değerlendirilen alternatifler | Gerekçe |
+|---|---|---|---|
+| K59 | **ForwardAuth tüm rotalarda, "yumuşak" doğrulama:** token yoksa istek anonim geçer, token geçerliyse `X-User-Id`/`X-User-Role` eklenir, geçersizse gateway 401 döner. Hangi ucun giriş istediğine servis karar verir. | Gateway'de katı doğrulama (public uçlar için ayrı Traefik router'ları) | Katı modelde her servis public ve özel rotalarını ayrı router'larla tanımlamak zorunda kalırdı (ör. `GET /restaurants` public, `GET /restaurants/mine` özel). Yumuşak modelde label'lar sade, public/özel ayrımı kodda tek yerde durur. Güvenlik kaybı yok: Traefik `authResponseHeaders` listesindeki header'ları her istekte siler ve yeniden yazar, istemci sahteleyemez (curl ile doğrulandı). |
+| K60 | **Tek access token** (JWT HS256, 8 saat), refresh token yok | Kısa ömürlü access + DB'de refresh token | Demo ve 9 günlük süre için yeterli; template'in modeliyle aynı. Refresh token iyileştirme önerisi. |
+| K61 | Login **OAuth2 password form** (`POST /api/auth/login`, `username` = e-posta) | JSON body | Tüm servislerin Swagger'ındaki "Authorize" butonu doğrudan çalışır; chassis `oauth2_scheme`'i tokenUrl `/api/auth/login` ile her servise ekler. |
+| K62 | JWT secret'ı **yalnızca auth servisi** bilir; diğer servisler token görmez, sadece header okur | Her servisin JWT'yi kendisi doğrulaması | Secret tek yerde; yeni servise kimlik eklemek `fd_common.security` dependency'sini kullanmaktan ibaret. Doğrulama ucu DB'ye gitmez (stateless), her istekte hızlıdır. |
+| K63 | Parola hash: **argon2id** (pwdlib, template'ten), OWASP minimum parametreleri (19 MiB, 2 tur) | Varsayılan argon2 (64 MiB), bcrypt | Container bellek sınırı 192 MB; eşzamanlı girişlerde 64 MiB'lık hash'ler belleği zorlardı. Kullanıcı yokken de sahte hash doğrulanır: yanıt süresinden e-postanın kayıtlı olup olmadığı anlaşılamaz. |
+| K64 | Kayıtta `User` satırı ve `UserRegistered` event'i **aynı transaction'da** (outbox) | Kayıttan sonra doğrudan publish | K6/K49 ile aynı gerekçe; Consumer ve Delivery profilleri event'le kesin oluşur. |
+| K65 | Kullanıcı id'si UUID; e-posta küçük harfe çevrilip tekil tutulur. Eşzamanlı aynı e-posta kaydını unique kısıtı yakalar (409). | Otomatik artan id | UUID event'lerde ve diğer servislerde çakışmasız anahtar olur. |
+| K66 | Ortak test yardımcıları `fd_common.testing`'e taşındı (geçici DB, altyapı yoksa atlama) | Her servisin kendi fixture'ı | Sonraki servislerin testleri aynı kodu kullanır. |
+| K67 | Altyapı container'larına `restart: unless-stopped` | Sadece servislerde restart | Bkz. S10. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -110,6 +124,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S7 | 2 | `--no-access-log` verildiği halde istek logları ikileniyordu. Bizim log ayarımız uvicorn'un kapattığı access logger'ı yeniden açıyordu. | `uvicorn.access` logger'ı kapatıldı; istek logunu tek noktadan middleware yazar. |
 | S8 | 2 | Docker imajına ortak kütüphanenin **eski sürümü** giriyordu. uv, yerel paketleri sadece `pyproject.toml` değişince yeniden derliyordu. | Her pakete `cache-keys = [pyproject.toml, src/**/*.py]` eklendi. |
 | S9 | 3 | Proje adının değişmesiyle compose proje adı, network ve Kafka cluster id'si değişti; eski volume'lar yeni cluster id ile uyumsuz kalacaktı. | Eski stack volume'larıyla kapatıldı ve sıfırdan kuruldu. Cluster id, Kafka'nın beklediği 22 karakterlik biçime getirildi (`fooddelivery-kraft-001`). |
+| S10 | 4 | Makine yeniden başladıktan sonra auth sürekli yeniden başlıyordu: auth'ta `restart: unless-stopped` vardı ama Postgres/Kafka'da yoktu; Docker yalnızca auth'u başlattı, DB adresi çözülemedi. | Tüm uzun ömürlü altyapı container'larına aynı restart politikası eklendi (K67). |
+| S11 | 4 | Tarayıcıda süresi dolmuş token kalırsa, onu taşıyan her istek (login dahil) gateway'de 401 alır. | Doğru davranış (bozuk token anonim sayılmamalı). Frontend (Aşama 13) 401 alınca token'ı silecek, login isteğine token eklemeyecek. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -136,11 +152,13 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Anlatılacak kitap kavramları: aggregate, domain event, semantic lock, compensatable/pivot/retriable işlemler.
 - Mesajlaşma altyapısı (Aşama 3): mesaj zarfı yapısı (tablo), outbox → polling publisher → Kafka → idempotent consumer akışı için bir sequence diyagramı, lider seçimi (advisory lock) için kısa açıklama. Kaynak: `libs/common/src/fd_common/messaging/`.
 - Teslim garantisi tartışması: at-least-once + idempotent consumer = etkin olarak exactly-once (K52, K53).
+- Kimlik (Aşama 4): `User` modeli, JWT içeriği (`sub`, `role`, `exp`), `fd_common.security` (`get_current_user`, `require_roles`). Kaynak: `services/auth/`, `libs/common/src/fd_common/security.py`.
 
 ### 3.4 Mimari tasarım
 - Kaynak: `docs/services.md`: servis listesi, sahip olunan veri, API'ler, işbirlikleri, altyapı bileşenleri.
 - Diyagramlar: bileşen diyagramı (servisler + Kafka + DB'ler + gateway), deployment diyagramı (Docker Compose, network, portlar).
 - **Kullanılan desenler tablosu** (kitap sayfalarıyla): Microservice architecture, Decompose by business capability, API gateway, Access token, Server-side discovery / 3rd party registration, Messaging, Transactional outbox + polling publisher, Idempotent consumer, Saga (orkestrasyon), Semantic lock, CQRS, Database per service, Microservice chassis, Externalized configuration, Health check API, Log aggregation (JSON log), Distributed tracing, Deploy a service as a container.
+- **Güvenlik akışı (Access token deseni, s. 354):** istemci → Traefik → ForwardAuth (`/api/auth/verify`) → token geçerliyse `X-User-Id`/`X-User-Role` eklenir → servis rolü kontrol eder. Bunun için bir sequence diyagramı çizilecek; "yumuşak" doğrulama ve header sahteciliğine karşı koruma (K59) anlatılacak.
 - **Teknoloji seçimleri ve gerekçeleri:** Bölüm 1'deki K tablosu özetlenecek.
 - **Hocanın örneğiyle karşılaştırma** (`microservices-sample`): Zuul ↔ Traefik, Consul ↔ Docker discovery, RabbitMQ ↔ Kafka, Mongo+MySQL ↔ Postgres+Mongo+Redis, ELK ↔ JSON log + Jaeger.
 - **Template kullanımı:** `full-stack-fastapi-template`'ten alınanlar (config yapısı, Alembic, uv'li Dockerfile adımları, prestart mantığı, React arayüz) ve bizim yazdıklarımız açıkça ayrılacak.
@@ -163,6 +181,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Prometheus + Grafana metrikleri, merkezi log toplama (Loki/ELK)
 - Her servise ayrı veritabanı sunucusu, Kafka cluster'ı
 - HTTPS (Traefik + Let's Encrypt)
+- Refresh token ve token iptali (logout/blacklist); HS256 yerine RS256 + JWKS (servisler public key ile doğrulayabilir)
+- Login için brute-force koruması (hesap kilitleme; rate limit Aşama 12'de gateway'de)
 - Python 3.14'e geçiş, Alembic loglarının da JSON olması
 
 ### 3.6 Video için gösterilecekler

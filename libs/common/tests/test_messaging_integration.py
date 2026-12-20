@@ -4,11 +4,8 @@ Altyapı kapalıysa atlanır. Her test geçici bir veritabanı ve rastgele adlı
 """
 
 import asyncio
-import os
-import socket
 import uuid
 from collections.abc import AsyncIterator
-from pathlib import Path
 
 import pytest
 from aiokafka import AIOKafkaConsumer
@@ -27,44 +24,11 @@ from fd_common.messaging import (
     send_command,
 )
 from fd_common.messaging.kafka import create_producer
-from sqlalchemy import func, select, text
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from fd_common.testing import KAFKA, requires_kafka, requires_postgres, temporary_database
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-
-def _env() -> dict[str, str]:
-    values = dict(os.environ)
-    env_file = Path(__file__).resolve().parents[3] / ".env"
-    if env_file.exists():
-        for line in env_file.read_text().splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                k, v = line.split("=", 1)
-                values.setdefault(k.strip(), v.strip())
-    return values
-
-
-ENV = _env()
-PG_PORT = int(ENV.get("POSTGRES_PORT", "15432"))
-KAFKA = f"localhost:{ENV.get('KAFKA_EXTERNAL_PORT', '9094')}"
-
-
-def _reachable(port: int) -> bool:
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        return s.connect_ex(("localhost", port)) == 0
-
-
-pytestmark = pytest.mark.skipif(
-    not (
-        "POSTGRES_PASSWORD" in ENV
-        and _reachable(PG_PORT)
-        and _reachable(int(KAFKA.rsplit(":", 1)[1]))
-    ),
-    reason="compose altyapısı (Postgres + Kafka) çalışmıyor",
-)
-
-
-def _pg_url(db: str) -> str:
-    return f"postgresql+asyncpg://postgres:{ENV['POSTGRES_PASSWORD']}@localhost:{PG_PORT}/{db}"
+pytestmark = [requires_postgres, requires_kafka]
 
 
 # --------------------------------------------------------------------------- fixtures
@@ -72,20 +36,8 @@ def _pg_url(db: str) -> str:
 
 @pytest.fixture
 async def db() -> AsyncIterator[Database]:
-    name = f"test_{uuid.uuid4().hex[:12]}"
-    admin = create_async_engine(_pg_url("postgres"), isolation_level="AUTOCOMMIT")
-    async with admin.connect() as conn:
-        await conn.execute(text(f'CREATE DATABASE "{name}"'))
-    database = Database(_pg_url(name))
-    async with database.engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    try:
+    async with temporary_database(Base.metadata) as database:
         yield database
-    finally:
-        await database.dispose()
-        async with admin.connect() as conn:
-            await conn.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
-        await admin.dispose()
 
 
 @pytest.fixture

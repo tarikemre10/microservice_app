@@ -16,7 +16,7 @@ Ayrıştırma **iş yeteneğine göre** yapılır (kitap, Bölüm 2.2.2). Her se
 | order-history | Müşterinin sipariş geçmişi (CQRS okuma modeli) | OrderHistoryView | MongoDB |
 
 ## 2. Dış API'ler (Traefik üzerinden)
-Tüm istekler `/api/...` ile gateway'den girer. `auth/register`, `auth/login` ve restoran listeleme dışındaki tüm uçlar JWT ister. Rol kontrolünü her servis, gateway'in geçtiği `X-User-Id` / `X-User-Role` header'larıyla yapar.
+Tüm istekler `/api/...` ile gateway'den girer. Traefik her isteği ForwardAuth ile `auth/verify`'a doğrulatır: token geçerliyse `X-User-Id` / `X-User-Role` header'larını ekler, geçersizse 401 döner, token yoksa isteği anonim geçirir (istemcinin gönderdiği bu header'lar her durumda silinir). `auth/register`, `auth/login` ve restoran listeleme dışındaki tüm uçlar giriş ister; bunu ve rol kontrolünü her servis `fd_common.security` (`get_current_user`, `require_roles`) ile yapar.
 
 | Servis | Uç | Rol | Operasyon |
 |---|---|---|---|

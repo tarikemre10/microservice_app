@@ -44,7 +44,7 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 - [x] **3. Ortak chassis – mesajlaşma:** Kafka producer/consumer, event zarfı (envelope) şeması, outbox tablosu + polling publisher, idempotent consumer, komut/cevap (command/reply) yardımcıları.
 
 ### Faz 2 – Servisler
-- [ ] **4. Auth servisi + gateway güvenliği:** Rollü kullanıcılar, kayıt/giriş, JWT. Traefik ForwardAuth ile doğrulama yapılır, servislere kullanıcı/rol header'ı geçer.
+- [x] **4. Auth servisi + gateway güvenliği:** Rollü kullanıcılar, kayıt/giriş, JWT. Traefik ForwardAuth ile doğrulama yapılır, servislere kullanıcı/rol header'ı geçer.
 - [ ] **5. Consumer + Restaurant servisleri:** Müşteri profili ve saga'daki "müşteriyi doğrula" adımı. Restoran/menü yönetimi, Redis cache, `Restaurant*`/`Menu*` event'leri.
 - [ ] **6. Order servisi – domain:** Order aggregate ve durum makinesi, restoran menüsünün event'lerle tutulan kopyası (replica), sipariş oluşturma/sorgulama API'si.
 - [ ] **7. Kitchen + Accounting servisleri:** Ticket yaşam döngüsü (oluştur/onayla/reddet/kabul/hazır) ve ödeme yetkilendirme simülasyonu (reddedilen kart kuralı). Saga katılımcısı olarak komut karşılayıcılar.

@@ -4,6 +4,9 @@ name: fooddelivery
 # Servisler Traefik'e yalnızca Docker label'larıyla kayıt olur (Docker provider = service discovery).
 
 # Tüm Python servislerinin ortak ayarları (chassis). Servis bloğu bunu `<<: *service` ile alır.
+# Gateway güvenliği: her servis router'ı `traefik.http.routers.<ad>.middlewares=fd-auth@docker`
+# label'ını taşır. fd-auth (auth servisinde tanımlı ForwardAuth) token'ı doğrular ve
+# X-User-Id / X-User-Role header'larını isteğe yazar; istemcinin gönderdiğini siler.
 x-service: &service
   restart: unless-stopped
   networks: [fooddelivery]
@@ -40,16 +43,23 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DATABASE_URL: postgresql+asyncpg://auth:${AUTH_DB_PASSWORD:?Variable not set}@postgres:5432/auth
+      JWT_SECRET: ${JWT_SECRET:?Variable not set}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-480}
     labels:
       - traefik.enable=true
       - traefik.http.routers.auth.rule=PathPrefix(`/api/auth`)
       - traefik.http.routers.auth.entrypoints=http
+      - traefik.http.routers.auth.middlewares=fd-auth@docker
       - traefik.http.services.auth.loadbalancer.server.port=8000
+      # ForwardAuth middleware'i: tüm servis router'ları bunu kullanır (Access token deseni).
+      - traefik.http.middlewares.fd-auth.forwardauth.address=http://auth:8000/api/auth/verify
+      - traefik.http.middlewares.fd-auth.forwardauth.authResponseHeaders=X-User-Id,X-User-Role
 
   # -------------------------------------------------------------- altyapı
 
 
   traefik:
+    restart: unless-stopped
     image: traefik:v3.7
     command:
       - --providers.docker
@@ -78,6 +88,7 @@ services:
     networks: [fooddelivery]
 
   kafka:
+    restart: unless-stopped
     image: apache/kafka:3.9.1
     environment:
       KAFKA_NODE_ID: 1
@@ -129,6 +140,7 @@ services:
     networks: [fooddelivery]
 
   kafka-ui:
+    restart: unless-stopped
     image: ghcr.io/kafbat/kafka-ui:v1.3.0
     depends_on:
       kafka:
@@ -146,6 +158,7 @@ services:
     networks: [fooddelivery]
 
   postgres:
+    restart: unless-stopped
     image: postgres:18
     environment:
       POSTGRES_USER: postgres
@@ -176,6 +189,7 @@ services:
     networks: [fooddelivery]
 
   mongo:
+    restart: unless-stopped
     image: mongo:8
     command: ["--wiredTigerCacheSizeGB", "0.25"]
     environment:
@@ -201,6 +215,7 @@ services:
     networks: [fooddelivery]
 
   redis:
+    restart: unless-stopped
     image: redis:8-alpine
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Variable not set}", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
     ports:
@@ -219,6 +234,7 @@ services:
     networks: [fooddelivery]
 
   jaeger:
+    restart: unless-stopped
     image: jaegertracing/jaeger:2.10.0
     ports:
       - "${JAEGER_UI_PORT:-16686}:16686"
