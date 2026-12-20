@@ -71,6 +71,14 @@ Sadece restoran kabul etmeden önce iptal edilebilir. Kitaptaki *semantic lock* 
 | 4 | kitchen | `ConfirmCancelTicket` → `CANCELLED` | – | retriable |
 | 5 | order | Siparişi `CANCELLED` yap | – | retriable |
 
+### Komut ve cevap içerikleri
+
+| Komut | Payload | Cevap (FAILURE nedeni) |
+|---|---|---|
+| `VerifyConsumer` | consumerId, orderId | `CONSUMER_NOT_FOUND` (profil yok), `CONSUMER_SUSPENDED` (askıda) |
+
+Cevap türü `<Komut>Reply` olur (örn. `VerifyConsumerReply`), `outcome` SUCCESS/FAILURE, `saga_id` komuttakiyle aynıdır. Para alanları event'lerde ondalık metindir (`"125.50"`).
+
 ## 5. Event kataloğu
 
 | Event | Önemli alanlar | Dinleyenler |

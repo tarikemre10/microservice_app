@@ -9,9 +9,10 @@ import pytest
 from auth_service.config import Settings
 from auth_service.models import Base, User
 from fd_common import create_app
+from fd_common.db import Database
 from fd_common.messaging import OutboxMessage
-from fd_common.testing import requires_postgres, temporary_database
-from httpx import ASGITransport, AsyncClient
+from fd_common.testing import api_client, requires_postgres
+from httpx import AsyncClient
 from sqlalchemy import select
 
 pytestmark = requires_postgres
@@ -20,16 +21,12 @@ PREFIX = "/api/auth"
 
 
 @pytest.fixture
-async def ctx() -> AsyncIterator[tuple[AsyncClient, object]]:
+async def ctx() -> AsyncIterator[tuple[AsyncClient, Database]]:
     from auth_service.api import router
 
-    # DB ve Kafka'yı lifespan yerine testin kendisi bağlar (Kafka gerekmez: outbox'a bakılır).
     app = create_app(Settings(DATABASE_URL=None, KAFKA_BOOTSTRAP_SERVERS=None), routers=[router])
-    async with temporary_database(Base.metadata) as db:
-        app.state.db = db
-        transport = ASGITransport(app=app)
-        async with AsyncClient(transport=transport, base_url="http://test") as client:
-            yield client, db
+    async with api_client(app, Base.metadata) as pair:
+        yield pair
 
 
 async def register(client: AsyncClient, email: str = "Ayse@Example.com", role: str = "customer"):

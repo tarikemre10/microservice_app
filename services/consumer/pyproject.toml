@@ -1,0 +1,22 @@
+[project]
+name = "consumer-service"
+version = "0.1.0"
+description = "Food Delivery App consumer service: müşteri profili ve VerifyConsumer"
+requires-python = ">=3.13"
+dependencies = [
+    "fd-common",
+]
+
+[tool.uv.sources]
+fd-common = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/consumer_service"]
+
+[tool.uv]
+# Kaynak kod değişince paket yeniden derlensin (yoksa Docker imajına eski sürüm girer).
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }]

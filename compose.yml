@@ -55,6 +55,54 @@ services:
       - traefik.http.middlewares.fd-auth.forwardauth.address=http://auth:8000/api/auth/verify
       - traefik.http.middlewares.fd-auth.forwardauth.authResponseHeaders=X-User-Id,X-User-Role
 
+  consumer:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: consumer
+    environment:
+      SERVICE_NAME: consumer
+      API_PREFIX: /api/consumers
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DATABASE_URL: postgresql+asyncpg://consumer:${CONSUMER_DB_PASSWORD:?Variable not set}@postgres:5432/consumer
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.consumer.rule=PathPrefix(`/api/consumers`)
+      - traefik.http.routers.consumer.entrypoints=http
+      - traefik.http.routers.consumer.middlewares=fd-auth@docker
+      - traefik.http.services.consumer.loadbalancer.server.port=8000
+
+  restaurant:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: restaurant
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      SERVICE_NAME: restaurant
+      API_PREFIX: /api/restaurants
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DATABASE_URL: postgresql+asyncpg://restaurant:${RESTAURANT_DB_PASSWORD:?Variable not set}@postgres:5432/restaurant
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Variable not set}@redis:6379/0
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.restaurant.rule=PathPrefix(`/api/restaurants`)
+      - traefik.http.routers.restaurant.entrypoints=http
+      - traefik.http.routers.restaurant.middlewares=fd-auth@docker
+      - traefik.http.services.restaurant.loadbalancer.server.port=8000
+
   # -------------------------------------------------------------- altyapı
 
 

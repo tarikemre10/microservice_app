@@ -13,6 +13,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import MetaData, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -78,3 +80,22 @@ async def temporary_database(metadata: MetaData) -> AsyncIterator[Database]:
         async with admin.connect() as conn:
             await conn.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
         await admin.dispose()
+
+
+@asynccontextmanager
+async def api_client(
+    app: FastAPI, metadata: MetaData
+) -> AsyncIterator[tuple[AsyncClient, Database]]:
+    """Servis uygulamasını geçici bir veritabanına bağlar ve ona istek atan bir istemci döner.
+
+    Lifespan çalışmaz (Kafka'ya bağlanılmaz); gönderilen mesajlar outbox tablosundan kontrol edilir.
+    """
+    async with temporary_database(metadata) as db:
+        app.state.db = db
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            yield client, db
+
+
+def as_user(user_id: str, role: str) -> dict[str, str]:
+    """Gateway'in (ForwardAuth) eklediği kimlik header'ları."""
+    return {"X-User-Id": user_id, "X-User-Role": role}

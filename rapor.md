@@ -109,6 +109,20 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K66 | Ortak test yardımcıları `fd_common.testing`'e taşındı (geçici DB, altyapı yoksa atlama) | Her servisin kendi fixture'ı | Sonraki servislerin testleri aynı kodu kullanır. |
 | K67 | Altyapı container'larına `restart: unless-stopped` | Sadece servislerde restart | Bkz. S10. |
 
+### 1.7 Aşama 5 – Consumer ve Restaurant servisleri
+
+| # | Karar | Değerlendirilen alternatifler | Gerekçe |
+|---|---|---|---|
+| K68 | `VerifyConsumer`: profil yoksa `CONSUMER_NOT_FOUND`, `active=false` ise `CONSUMER_SUSPENDED` ile FAILURE; değilse SUCCESS. Müşteri kendini askıya alamaz; demo için askıdaki müşteri seed verisiyle gelecek. | Sipariş tutarı limiti; ikisi birden | Kitaptaki "müşteri var ve sipariş verebilir mi" kontrolüne en yakın model. Salt okuma adımı, compensation gerektirmez. |
+| K69 | Müşteri profili `UserRegistered`'dan oluşur; yalnızca `customer` rolü için. Eklemede `ON CONFLICT DO NOTHING`. | – | Aynı kullanıcı farklı `message_id` ile tekrar gelse bile tek profil olur (iş seviyesinde de idempotent). |
+| K70 | Restoran bilgileri (ad, adres, minimum tutar) oluşturulduktan sonra **değişmez**; yalnızca menü düzenlenir. | `RestaurantUpdated` event'i | Order, Kitchen ve Delivery'nin dinleyeceği bir event daha gerekirdi. İyileştirme önerisi. |
+| K71 | Her restoran kullanıcısının **tek restoranı** olur (`owner_user_id` unique, ikinci istek 409). | Çok restoranlı sahip | Domain modelindeki `User 1 — 0..1 Restaurant`. Kitchen'daki sahiplik kontrolü basitleşir. |
+| K72 | Menü **tamamen değiştirilir** (`PUT .../menu`): id'li ürün güncellenir, id'siz eklenir, listede olmayan silinir. `MenuRevised` tam menüyü taşır. | Ürün bazında ekle/sil/güncelle uçları ve event'leri | Order'daki menü kopyası tek adımda değiştirilir. Event'ler sırasız ya da tekrar gelse bile sonuç aynıdır. Ürün id'leri korunduğu için eski siparişlerin referansları bozulmaz. |
+| K73 | Para DB'de `NUMERIC(10,2)`, API ve event'lerde **ondalık metin** (`"125.50"`). Girdi 2 haneye yuvarlanır, en fazla 2 ondalığa izin verilir. | float | Float yuvarlama hataları para hesabında kabul edilemez. JSON'da metin olarak taşımak hassasiyeti korur. |
+| K74 | **Cache-aside** (Redis): liste (`restaurant:list`) ve detay (`restaurant:{id}`) okunurken önce cache'e bakılır, 5 dk TTL. Restoran oluşunca liste, menü değişince detay anahtarı DB commit'inden **sonra** silinir. | Write-through; cache yok | Kitapta cache bir desen olarak ayrıca geçmiyor, ama ödev "tampon bellek" istiyor. Commit'ten sonra silmek, cache'e commit edilmemiş verinin yazılmasını önler. |
+| K75 | Redis hatası isteği **bozmaz**: kısa zaman aşımı (0,5 sn), hata loglanır, istek DB'den karşılanır. Redis readiness kontrolüne eklenmedi. | Redis'i zorunlu bağımlılık yapmak | Cache bir hızlandırıcıdır, bağımlılık değildir (dayanıklılık). Redis düşünce servis `not ready` olursa Traefik trafiği keser; bu istenmez. |
+| K76 | Ortak test yardımcıları genişletildi: `api_client` (uygulama + geçici DB + HTTP istemcisi), `as_user` (gateway header'ları). Cache testlerinde bellekte çalışan sahte Redis kullanıldı. | Her servisin kendi fixture'ı; fakeredis paketi | Tekrar yok. Sahte Redis, cache davranışını (isabet, silme, Redis düşükken DB'ye dönme) ek bağımlılık olmadan test eder. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -126,6 +140,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S9 | 3 | Proje adının değişmesiyle compose proje adı, network ve Kafka cluster id'si değişti; eski volume'lar yeni cluster id ile uyumsuz kalacaktı. | Eski stack volume'larıyla kapatıldı ve sıfırdan kuruldu. Cluster id, Kafka'nın beklediği 22 karakterlik biçime getirildi (`fooddelivery-kraft-001`). |
 | S10 | 4 | Makine yeniden başladıktan sonra auth sürekli yeniden başlıyordu: auth'ta `restart: unless-stopped` vardı ama Postgres/Kafka'da yoktu; Docker yalnızca auth'u başlattı, DB adresi çözülemedi. | Tüm uzun ömürlü altyapı container'larına aynı restart politikası eklendi (K67). |
 | S11 | 4 | Tarayıcıda süresi dolmuş token kalırsa, onu taşıyan her istek (login dahil) gateway'de 401 alır. | Doğru davranış (bozuk token anonim sayılmamalı). Frontend (Aşama 13) 401 alınca token'ı silecek, login isteğine token eklemeyecek. |
+| S12 | 5 | Testler bir hata yakaladı: yeni oluşturulan ya da düzenlenen menü, isme göre değil ekleme sırasına göre dönüyordu ve fiyatlar girildiği gibi (`25`, `25.00` yerine) çıkıyordu. Nesneler flush'tan sonra DB'den yeniden okunmadığı için ilişkinin `order_by` ayarı ve `NUMERIC(10,2)` yuvarlaması uygulanmıyordu. Sonuç olarak aynı restoranın cache'teki ve DB'deki hali farklı olabilirdi. | Fiyat girişte 2 haneye yuvarlanır; menü çıktıda ve event'te her zaman isme göre sıralanır. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -152,12 +167,15 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Anlatılacak kitap kavramları: aggregate, domain event, semantic lock, compensatable/pivot/retriable işlemler.
 - Mesajlaşma altyapısı (Aşama 3): mesaj zarfı yapısı (tablo), outbox → polling publisher → Kafka → idempotent consumer akışı için bir sequence diyagramı, lider seçimi (advisory lock) için kısa açıklama. Kaynak: `libs/common/src/fd_common/messaging/`.
 - Teslim garantisi tartışması: at-least-once + idempotent consumer = etkin olarak exactly-once (K52, K53).
+- Saga katılımcısı olarak Consumer (Aşama 5): `VerifyConsumer` komutu → `VerifyConsumerReply` (SUCCESS / FAILURE + reason), saga_id korunur. Kaynak: `services/consumer/src/consumer_service/handlers.py`.
+- Restaurant aggregate'i (Restaurant + MenuItem) ve tam menü değiştirme kuralları (K72).
 - Kimlik (Aşama 4): `User` modeli, JWT içeriği (`sub`, `role`, `exp`), `fd_common.security` (`get_current_user`, `require_roles`). Kaynak: `services/auth/`, `libs/common/src/fd_common/security.py`.
 
 ### 3.4 Mimari tasarım
 - Kaynak: `docs/services.md`: servis listesi, sahip olunan veri, API'ler, işbirlikleri, altyapı bileşenleri.
 - Diyagramlar: bileşen diyagramı (servisler + Kafka + DB'ler + gateway), deployment diyagramı (Docker Compose, network, portlar).
 - **Kullanılan desenler tablosu** (kitap sayfalarıyla): Microservice architecture, Decompose by business capability, API gateway, Access token, Server-side discovery / 3rd party registration, Messaging, Transactional outbox + polling publisher, Idempotent consumer, Saga (orkestrasyon), Semantic lock, CQRS, Database per service, Microservice chassis, Externalized configuration, Health check API, Log aggregation (JSON log), Distributed tracing, Deploy a service as a container.
+- **Cache-aside (Redis):** okuma ve geçersiz kılma akışı (K74–K75), Redis düşükken davranış. Bir sequence diyagramı eklenebilir.
 - **Güvenlik akışı (Access token deseni, s. 354):** istemci → Traefik → ForwardAuth (`/api/auth/verify`) → token geçerliyse `X-User-Id`/`X-User-Role` eklenir → servis rolü kontrol eder. Bunun için bir sequence diyagramı çizilecek; "yumuşak" doğrulama ve header sahteciliğine karşı koruma (K59) anlatılacak.
 - **Teknoloji seçimleri ve gerekçeleri:** Bölüm 1'deki K tablosu özetlenecek.
 - **Hocanın örneğiyle karşılaştırma** (`microservices-sample`): Zuul ↔ Traefik, Consul ↔ Docker discovery, RabbitMQ ↔ Kafka, Mongo+MySQL ↔ Postgres+Mongo+Redis, ELK ↔ JSON log + Jaeger.
@@ -182,6 +200,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Her servise ayrı veritabanı sunucusu, Kafka cluster'ı
 - HTTPS (Traefik + Let's Encrypt)
 - Refresh token ve token iptali (logout/blacklist); HS256 yerine RS256 + JWKS (servisler public key ile doğrulayabilir)
+- Restoran bilgisi güncelleme (`RestaurantUpdated`) ve restoranı kapatma/açma
+- Cache geçersiz kılmanın event'le yapılması (restaurant.events'i dinleyen bir invalidator); çok bölgeli kurulumda gerekli
 - Login için brute-force koruması (hesap kilitleme; rate limit Aşama 12'de gateway'de)
 - Python 3.14'e geçiş, Alembic loglarının da JSON olması
 

@@ -7,6 +7,8 @@ requires-python = ">=3.13"
 dependencies = [
     "fd-common",
     "auth-service",
+    "consumer-service",
+    "restaurant-service",
 ]
 
 [dependency-groups]
@@ -25,11 +27,15 @@ package = false
 members = [
     "libs/common",
     "services/auth",
+    "services/consumer",
+    "services/restaurant",
 ]
 
 [tool.uv.sources]
 fd-common = { workspace = true }
 auth-service = { workspace = true }
+consumer-service = { workspace = true }
+restaurant-service = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["libs", "services"]
