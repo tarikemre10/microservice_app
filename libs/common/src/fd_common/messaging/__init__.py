@@ -1,6 +1,6 @@
 """Mesajlaşma: zarf, transactional outbox, polling publisher, idempotent consumer."""
 
-from fd_common.messaging.consumer import MessageConsumer
+from fd_common.messaging.consumer import BaseMessageConsumer, MessageConsumer
 from fd_common.messaging.envelope import Envelope, MessageKind, Outcome
 from fd_common.messaging.outbox import (
     OutboxMessage,
@@ -12,6 +12,7 @@ from fd_common.messaging.outbox import (
 from fd_common.messaging.publisher import OutboxPublisher
 
 __all__ = [
+    "BaseMessageConsumer",
     "Envelope",
     "MessageConsumer",
     "MessageKind",

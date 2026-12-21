@@ -11,6 +11,7 @@ make ps      # durum
 make topics  # Kafka topic'leri
 make down    # durdur
 make clean   # verilerle birlikte sil
+make rebuild-order-history  # sipariş geçmişini Kafka event'lerinden baştan kur (CQRS replay)
 ```
 
 ## Adresler

@@ -1,4 +1,4 @@
-.PHONY: env up down clean logs ps topics test lint format
+.PHONY: env up down clean logs ps topics test lint format rebuild-order-history
 
 test:
 	uv run pytest -q
@@ -37,3 +37,13 @@ ps:
 
 topics:
 	docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe
+
+# Order History okuma modelini Kafka'daki event'lerden baştan kurar (CQRS replay):
+# servisi durdurur, Mongo koleksiyonunu siler, consumer group offset'lerini başa alır, başlatır.
+# Sınır: Kafka yalnızca saklama süresi (varsayılan 7 gün) içindeki event'leri tutar.
+rebuild-order-history:
+	docker compose stop order-history
+	docker compose exec -T mongo sh -c 'mongosh --quiet -u root -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin order_history --eval "db.orders.drop()"'
+	docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+		--group order-history --reset-offsets --to-earliest --all-topics --execute
+	docker compose up -d --wait order-history

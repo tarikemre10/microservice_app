@@ -50,7 +50,7 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 - [x] **7. Kitchen + Accounting servisleri:** Ticket yaşam döngüsü (oluştur/onayla/reddet/kabul/hazır) ve ödeme yetkilendirme simülasyonu (reddedilen kart kuralı). Saga katılımcısı olarak komut karşılayıcılar.
 - [x] **8. Create Order + Cancel Order sagaları:** Order Service'te orkestratör, kalıcı saga durumu, compensating transaction'lar, semantic lock. Mutlu yol, reddedilen kart, geçersiz müşteri ve (geç kalmış) iptal senaryoları çalışır.
 - [x] **9. Delivery servisi:** Kurye kaydı ve müsaitliği. Ticket kabul edilince teslimat planlanır, teslim alındı ve teslim edildi adımları işlenir.
-- [ ] **10. Order History servisi (CQRS):** Tüm event'lerden MongoDB okuma modeli oluşur. Idempotent güncelleme, müşteriye göre filtreli sorgu, Kafka'dan yeniden oluşturma (replay).
+- [x] **10. Order History servisi (CQRS):** Tüm event'lerden MongoDB okuma modeli oluşur. Idempotent güncelleme, müşteriye göre filtreli sorgu, Kafka'dan yeniden oluşturma (replay).
 
 ### Faz 3 – Kesişen konular
 - [ ] **11. Gözlemlenebilirlik:** OpenTelemetry ile HTTP ve Kafka üzerinden uçtan uca izleme (Jaeger), loglarda trace id, compose healthcheck'leri.

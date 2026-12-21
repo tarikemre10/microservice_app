@@ -164,3 +164,5 @@ Event'ler farklı topic'lerden geldiği için sırası karışabilir (örn. `Cou
 | `DeliveryDelivered` | Teslim edildi |
 
 Kurye bilgisi (`DeliveryScheduled`, `CourierAssigned`) hazırlıkla paralel ilerlediği için ana duruma değil, ayrı bir "kurye" alanına yazılır (örn. "Kurye bekleniyor" / "Kurye: Ali").
+
+**Uygulama (Aşama 10):** Okuma modeli MongoDB'deki `orders` koleksiyonudur (`_id` = orderId). Her kaynağın ilerlemesi ayrı bir sıra numarasıyla tutulur (`orderRank`, `ticketRank`, `deliveryRank`) ve yalnızca `$max` ile artar; durum adı ve Türkçe etiket okuma anında hesaplanır (`services/order_history/src/order_history_service/status.py`). Her event tek bir atomik `update_one` ile uygulanır; işlenen mesaj id'leri dokümanın `applied` alanında tutulur (idempotency, transaction gerekmez). Model `make rebuild-order-history` ile Kafka'daki event'lerden baştan kurulabilir.

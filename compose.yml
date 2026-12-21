@@ -183,6 +183,32 @@ services:
       - traefik.http.routers.delivery.middlewares=fd-auth@docker
       - traefik.http.services.delivery.loadbalancer.server.port=8000
 
+  # CQRS okuma modeli: Postgres'i yok, MongoDB kullanır (Alembic de yok).
+  order-history:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: order_history
+    depends_on:
+      mongo:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      SERVICE_NAME: order-history
+      API_PREFIX: /api/order-history
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MONGO_URL: mongodb://order_history:${ORDER_HISTORY_DB_PASSWORD:?Variable not set}@mongo:27017/order_history
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.order-history.rule=PathPrefix(`/api/order-history`)
+      - traefik.http.routers.order-history.entrypoints=http
+      - traefik.http.routers.order-history.middlewares=fd-auth@docker
+      - traefik.http.services.order-history.loadbalancer.server.port=8000
+
   # -------------------------------------------------------------- altyapı
 
 

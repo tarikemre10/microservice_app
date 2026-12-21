@@ -1,13 +1,22 @@
-"""Idempotent Kafka consumer (kitap: Idempotent message handling, s. 100).
+"""Kafka consumer'ları (kitap: Idempotent message handling, s. 100).
 
-Her mesaj için `processed_messages`'a kayıt ve handler aynı DB transaction'ında çalışır.
-Kafka offset'i ancak DB commit'inden sonra elle commit edilir:
-en az bir kez teslim + tekrarların atlanması = mesaj etkin olarak bir kez işlenir.
+İki katman vardır:
+- `BaseMessageConsumer`: veritabanından bağımsız Kafka döngüsü. Mesajı açar, türüne göre
+  handler'ı bulur, hata olursa artan beklemeyle yeniden dener, correlation id'yi (request_id)
+  contextvar'a yükler. Kafka offset'i ancak mesaj işlendikten (ya da atlandıktan) sonra elle
+  commit edilir: en az bir kez teslim.
+- `MessageConsumer`: Postgres'li servislerin consumer'ı. Her mesaj için `processed_messages`
+  kaydı ve handler aynı DB transaction'ında çalışır: en az bir kez teslim + tekrarların
+  atlanması = mesaj etkin olarak bir kez işlenir.
+
+Başka bir depolama kullanan servis (ör. Order History / MongoDB) tabandan türeyip `_process`'i
+kendi idempotency yöntemiyle yazar.
 """
 
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from aiokafka import AIOKafkaConsumer, ConsumerRecord, TopicPartition
 from pydantic import ValidationError
@@ -20,10 +29,14 @@ from fd_common.messaging.envelope import Envelope
 from fd_common.messaging.outbox import ProcessedMessage
 
 Handler = Callable[[AsyncSession, Envelope], Awaitable[None]]
+AnyHandler = Callable[[Any, Envelope], Awaitable[Any]]
 logger = logging.getLogger("fd.consumer")
 
 
-class MessageConsumer:
+class BaseMessageConsumer:
+    # create_app, True ise consumer'ı başlatmadan önce Postgres'i bağlar (attach_db).
+    needs_database = False
+
     def __init__(
         self,
         group_id: str,
@@ -35,22 +48,22 @@ class MessageConsumer:
         self.topics = topics
         self.max_attempts = max_attempts
         self.retry_backoff = retry_backoff
-        self.handlers: dict[str, Handler] = {}
-        self._db: Database | None = None
+        self.handlers: dict[str, AnyHandler] = {}
         self._consumer: AIOKafkaConsumer | None = None
         self._task: asyncio.Task[None] | None = None
 
-    def on(self, message_type: str) -> Callable[[Handler], Handler]:
+    def on(self, message_type: str) -> Callable[[AnyHandler], AnyHandler]:
         """Bir mesaj türü için handler kaydeder: `@consumer.on("OrderCreated")`."""
 
-        def register(handler: Handler) -> Handler:
+        def register(handler: AnyHandler) -> AnyHandler:
             self.handlers[message_type] = handler
             return handler
 
         return register
 
-    async def start(self, db: Database, bootstrap_servers: str) -> None:
-        self._db = db
+    # ----------------------------------------------------------------------- Kafka döngüsü
+
+    async def start_consuming(self, bootstrap_servers: str) -> None:
         self._consumer = AIOKafkaConsumer(
             *self.topics,
             bootstrap_servers=bootstrap_servers,
@@ -89,22 +102,21 @@ class MessageConsumer:
             return
         await self.handle(envelope)
 
+    # ----------------------------------------------------------------------- işleme
+
     async def handle(self, envelope: Envelope) -> bool:
         """Mesajı işler. Handler çalıştıysa True, atlandıysa (bilinmeyen tür/tekrar/hata) False."""
         handler = self.handlers.get(envelope.type)
         if handler is None:
             return False
-        assert self._db is not None, "consumer start() edilmeden handle() çağrıldı"
         token = request_id_var.set(envelope.request_id)
         log_extra = {"message_type": envelope.type, "message_id": envelope.message_id}
         try:
             for attempt in range(1, self.max_attempts + 1):
                 try:
-                    async with self._db.session_factory() as session, session.begin():
-                        if not await self._mark_processed(session, envelope.message_id):
-                            logger.info("duplicate message skipped", extra=log_extra)
-                            return False
-                        await handler(session, envelope)
+                    if not await self._process(envelope, handler):
+                        logger.info("duplicate message skipped", extra=log_extra)
+                        return False
                     logger.info("message handled", extra=log_extra)
                     return True
                 except Exception:
@@ -119,6 +131,36 @@ class MessageConsumer:
         finally:
             request_id_var.reset(token)
 
+    async def _process(self, envelope: Envelope, handler: AnyHandler) -> bool:
+        """Handler'ı idempotent biçimde çalıştırır; mesaj daha önce işlendiyse False döner."""
+        raise NotImplementedError
+
+
+class MessageConsumer(BaseMessageConsumer):
+    """Postgres'li servisler: `processed_messages` kaydı ve handler aynı transaction'da."""
+
+    needs_database = True
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._db: Database | None = None
+
+    def attach_db(self, db: Database) -> None:
+        """create_app bağlar; testlerde Kafka'sız `handle()` çağırmak için de kullanılır."""
+        self._db = db
+
+    async def start(self, db: Database, bootstrap_servers: str) -> None:
+        self.attach_db(db)
+        await self.start_consuming(bootstrap_servers)
+
+    async def _process(self, envelope: Envelope, handler: AnyHandler) -> bool:
+        assert self._db is not None, "consumer'a veritabanı bağlanmadan handle() çağrıldı"
+        async with self._db.session_factory() as session, session.begin():
+            if not await self._mark_processed(session, envelope.message_id):
+                return False
+            await handler(session, envelope)
+        return True
+
     async def _mark_processed(self, session: AsyncSession, message_id: str) -> bool:
         result = await session.execute(
             insert(ProcessedMessage)
@@ -127,7 +169,3 @@ class MessageConsumer:
             .returning(ProcessedMessage.message_id)
         )
         return result.first() is not None
-
-    def attach_db(self, db: Database) -> None:
-        """Testlerde Kafka'sız `handle()` çağırabilmek için."""
-        self._db = db

@@ -1,11 +1,14 @@
 import json
 import logging
 
+import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 from fd_common import BaseServiceSettings, create_app
 from fd_common.context import request_id_var
 from fd_common.logging import JsonFormatter
+from fd_common.messaging import BaseMessageConsumer, MessageConsumer
+from fd_common.testing import KAFKA, requires_kafka
 
 
 def make_settings(**overrides: str) -> BaseServiceSettings:
@@ -111,3 +114,51 @@ def test_docs_are_served_under_prefix() -> None:
     with make_client() as client:
         assert client.get("/api/test/docs").status_code == 200
         assert client.get("/api/test/openapi.json").status_code == 200
+
+
+# --- consumer'ların yaşam döngüsü (Aşama 10) -------------------------------
+
+
+class RecordingConsumer(BaseMessageConsumer):
+    """Kafka'ya bağlanmadan create_app'in onu ne zaman başlattığını kaydeder."""
+
+    def __init__(self, log: list[str]) -> None:
+        super().__init__("recording", [])
+        self.log = log
+
+    async def start_consuming(self, bootstrap_servers: str) -> None:
+        self.log.append("consumer started")
+
+    async def stop(self) -> None:
+        self.log.append("consumer stopped")
+
+
+@requires_kafka
+async def test_db_less_consumer_starts_after_hooks_and_stops_before_them() -> None:
+    log: list[str] = []
+
+    async def open_store(app) -> None:
+        log.append("hook opened")
+
+    async def close_store(app) -> None:
+        log.append("hook closed")
+
+    app = create_app(
+        make_settings(KAFKA_BOOTSTRAP_SERVERS=KAFKA),  # DATABASE_URL yok
+        consumers=[RecordingConsumer(log)],
+        on_startup=[open_store],
+        on_shutdown=[close_store],
+    )
+    async with app.router.lifespan_context(app):
+        assert log == ["hook opened", "consumer started"]
+    assert log == ["hook opened", "consumer started", "consumer stopped", "hook closed"]
+
+
+@requires_kafka
+async def test_postgres_consumer_without_database_fails_fast() -> None:
+    app = create_app(
+        make_settings(KAFKA_BOOTSTRAP_SERVERS=KAFKA), consumers=[MessageConsumer("needs-db", [])]
+    )
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        async with app.router.lifespan_context(app):
+            pass

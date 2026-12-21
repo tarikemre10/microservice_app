@@ -170,6 +170,17 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K102 | Teslim alma ön koşulu: ticket hazır olmalı (`TicketReadyForPickup` → `ready_for_pickup`); değilse **409**. Başka kuryenin teslimatı 404. Tekrar gelen istek değişiklik yapmaz, event'i iki kez yayınlamaz. | Delivery'nin Kitchen'a senkron sorması | docs/domain.md'deki ön koşul; senkron çağrı yok, bilgi event'le gelir. |
 | K103 | Kurye ekranı için `GET /api/delivery/couriers/me` eklendi (profil, müsaitlik, elindeki teslimat ve adresleri). | Yalnızca `deliveries/mine` | Arayüz (Aşama 14) tek istekle kuryenin anlık durumunu gösterir. |
 
+### 1.12 Aşama 10 – Order History servisi (CQRS)
+
+| # | Karar | Değerlendirilen alternatifler | Gerekçe |
+|---|---|---|---|
+| K104 | Chassis consumer'ı ikiye ayrıldı: `BaseMessageConsumer` (Kafka döngüsü, elle offset commit, yeniden deneme, correlation id) ve `MessageConsumer` (Postgres: `processed_messages` + handler aynı transaction'da). `create_app` consumer'ları DB olmadan da başlatır; servis hook'ları consumer'lardan önce açılır, sonra kapanır. | Order History için ayrı, kopya bir Kafka döngüsü | Ortak davranış (offset, retry, request_id, Aşama 12'deki DLQ) tek yerde kalır; depolamaya özgü olan yalnızca idempotency. Mevcut servisler değişmeden çalıştı (193 test). |
+| K105 | Mongo'da idempotency **tek doküman atomikliğiyle**: işlenen message_id'ler dokümanın `applied` alanında; event `{_id, applied: {$ne: id}}` filtreli tek `update_one` (upsert) ile uygulanır, tekrar gelen mesaj `DuplicateKeyError` ile ayırt edilir. | Mongo'da `processed_messages` koleksiyonu + transaction | Compose'daki Mongo tek node; çok dokümanlı transaction replica set ister. Tek doküman güncellemesi transaction'sız da atomiktir. Sipariş başına ~10 event olduğundan liste küçük kalır. |
+| K106 | Okuma modelinde sipariş, ticket ve teslimat ilerlemesi **ayrı sıra numaraları** olarak tutulur ve yalnızca `$max` ile artar; gösterilen durum ve Türkçe etiket okuma anında hesaplanır (saf `status.py`). Kurye bilgisi ayrı alan. | Son gelen event'e göre tek `status` alanı | Farklı topic'lerden sırasız gelen event'ler durumu geri alamaz (S1). Etiket mantığı değişirse yeniden kurmaya gerek yoktur. |
+| K107 | **Replay:** `make rebuild-order-history` → servisi durdur, `orders` koleksiyonunu sil, `kafka-consumer-groups --reset-offsets --to-earliest`, servisi başlat. | Servis içinde yönetici ucu | Kafka'nın log olarak kullanımını Kafka'nın kendi aracıyla gösterir; ek kod ve yetki modeli gerekmez. Ölçüldü: 126 event ~5 sn'de yeniden işlendi, 14 doküman öncesiyle birebir aynı. Sınır: Kafka saklama süresi (S14). |
+| K108 | Mongo istemcisi **pymongo'nun async API'si** (`AsyncMongoClient`, `tz_aware=True`). | Motor | Motor kullanımdan kaldırılıyor (pymongo async'e yönlendiriyor). `tz_aware` olmadan tarihler saat dilimisiz döner. |
+| K109 | `OrderCreated`'dan önce gelen event dokümanı **kısmi** oluşturur; `consumerId` gelene kadar müşteriye görünmez (liste ve detay). Liste en yeni önce, `limit/offset` ile sayfalanır; başkasının siparişi 404. | Kısmi kaydı reddedip event'i yeniden denemek | Sıra garantisi olmayan topic'ler arasında event kaybolmaz; OrderCreated gelince kayıt tamamlanır. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -193,6 +204,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S15 | 8 | Order servisi `order.saga-replies`'ı baştan okuyunca, Aşama 5 ve 7'deki elle denemelerden kalan ve hiçbir saga'ya ait olmayan 6 cevap geldi. | Beklenen davranış: saga tablosunda olmayan cevaplar loglanıp atlandı (K93). Temiz kurulumda bu durum olmaz. |
 | S16 | 9 | Planlanan `FOR UPDATE SKIP LOCKED` ile kurye müsait olurken aynı anda gelen teslimat **atanmadan kalabiliyordu** (kurye boşta, teslimat bekliyor). Yarış testi kilitsiz sürümde 50 denemede 2 kez bu hatayı yakaladı. | Tüm atamalar tek bir transaction-düzeyi advisory lock'la sıraya sokuldu (K101). Aynı test kilitle 50/50 geçti; test kalıcı olarak 20 denemeyle çalışıyor. |
 | S17 | 9 | Delivery ilk açılışta `kitchen.events`'i baştan okudu ve önceki elle denemelerden kalan kabul edilmiş ticket'lar için teslimat açtı; yeni kayıt olan kurye en eski bekleyeni (FIFO) aldı. Bir denemede sipariş, Order'ın menü kopyası henüz güncellenmeden verildiği için 404 aldı (K80). | Beklenen davranış. Elle deneme betiği eski test kuryelerini önce "müsait değil" yaptı, sipariş isteğini restoran kopyaya ulaşana kadar tekrarladı. Temiz kurulumda geçmiş veri olmaz. |
+| S18 | 10 | Ortak Dockerfile her servisten `alembic.ini` ve `alembic/` kopyalıyordu; Alembic'i olmayan Order History'nin imajı kurulamazdı. Ayrıca servis dizini `order-history` olursa Python modül adı (`order-history_service`) geçersiz olurdu. | Migration dosyaları bind-mount ile yalnızca varsa kopyalanır. Dizin `services/order_history`, compose'daki servis adı `order-history`. |
+| S19 | 10 | Elle denemede "Restoran kabul etti" anında kurye alanı boştu, birkaç yüz ms sonra doldu. | Beklenen: kitchen.events ve delivery.events ayrı topic'ler, okuma modeli sonunda tutarlı (eventual consistency). Raporda CQRS ödünleşimi olarak anlatılacak. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -229,6 +242,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Saga çerçevesi (K91–K94): adım tanımı, `saga_instances` tablosu, ileri/geri yürütme için bir aktivite ya da durum diyagramı. Kaynak: `services/order/src/order_service/saga/`. Create Order ve Cancel Order sequence diyagramları gerçek mesaj adlarıyla çizilecek (`docs/messaging.md` §3–4).
 - Gerçek ortamda ölçülen saga süresi: bir sipariş ~1,9 sn'de APPROVED oluyor (4 komut-cevap turu; her mesaj outbox'tan 0,5 sn aralıkla okunuyor).
 - Delivery (Aşama 9): teslimat durum makinesi, kurye atama akışı (iki tetikleyici) ve advisory lock gerekçesi (K100–K101, S16) için bir sequence diyagramı. Kaynak: `services/delivery/src/delivery_service/`.
+- Order History / CQRS (Aşama 10): okuma modeli dokümanının yapısı (alanlar, sıra numaraları, `applied`, timeline), event → alan eşleme tablosu (`status.py`), idempotent atomik güncelleme (K105) ve replay akışı (K107) için birer diyagram. Kaynak: `services/order_history/`.
 - Kimlik (Aşama 4): `User` modeli, JWT içeriği (`sub`, `role`, `exp`), `fd_common.security` (`get_current_user`, `require_roles`). Kaynak: `services/auth/`, `libs/common/src/fd_common/security.py`.
 
 ### 3.4 Mimari tasarım
@@ -251,6 +265,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Veri kopyaları (replica): Order menüyü kendisi tuttuğu için Restaurant'a bağımlı değil, ama yeni restoran ya da menü değişikliği kısa bir süre gecikmeli görünür (K80).
 - Polling publisher gecikmesi: saga süresinin çoğu outbox'un 0,5 sn'lik okuma aralığından gelir (~1,9 sn/sipariş). Aralığı kısaltmak DB yükünü artırır; CDC (Debezium) bu gecikmeyi kaldırır.
 - Tek atama kilidi (K101): doğruluk için tüm atamalar sıraya girer. Binlerce kuryede darboğaz olur; bölge (zone) bazlı kilit ya da atamayı tek bir işçiye vermek gerekir.
+- CQRS: okuma modeli birkaç yüz ms geriden gelir (S19); yazma tarafının (Order) cevabı ile müşterinin listesi bir an farklı olabilir. Karşılığında liste tek sorguyla, servisler arası join olmadan döner ve Order/Kitchen/Delivery kapalıyken bile okunabilir.
 
 **İyileştirme önerileri** (kapsam dışı bırakılanlar)
 - Event sourcing (Böl. 6)
@@ -270,6 +285,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Idempotency-Key ile gelen tekrarlanan istekte gövdenin de aynı olduğunun kontrolü (gövde hash'i; farklıysa 422) ve anahtarların belirli süre sonra silinmesi
 - Gerçek ödeme altyapısında kart numarası yerine ödeme sağlayıcısının token'ı (tokenization)
 - Konuma göre kurye ataması (en yakın kurye) ve bölge bazlı atama kilidi
+- Order History için Mongo replica set (yüksek erişilebilirlik) ve replay'in servisi durdurmadan yapılması (yeni koleksiyona kurup adını değiştirme); Kafka'da event'lerin süresiz saklanması (compaction ya da arşiv)
 
 ### 3.6 Video için gösterilecekler
 - `make up` ile tek komutla ayağa kalkış; Traefik panelinde servislerin otomatik keşfi.

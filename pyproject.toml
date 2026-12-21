@@ -13,6 +13,7 @@ dependencies = [
     "kitchen-service",
     "accounting-service",
     "delivery-service",
+    "order-history-service",
 ]
 
 [dependency-groups]
@@ -37,6 +38,7 @@ members = [
     "services/kitchen",
     "services/accounting",
     "services/delivery",
+    "services/order_history",
 ]
 
 [tool.uv.sources]
@@ -48,6 +50,7 @@ order-service = { workspace = true }
 kitchen-service = { workspace = true }
 accounting-service = { workspace = true }
 delivery-service = { workspace = true }
+order-history-service = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["libs", "services"]

@@ -1,8 +1,8 @@
 """Entegrasyon testleri için ortak yardımcılar.
 
-Testler çalışan compose altyapısını (Postgres 15432, Kafka 9094) kullanır; altyapı kapalıysa
-`requires_postgres` / `requires_kafka` ile işaretli testler atlanır. Her test geçici bir
-veritabanı açar ve sonunda siler.
+Testler çalışan compose altyapısını (Postgres 15432, Kafka 9094, MongoDB 27017) kullanır;
+altyapı kapalıysa `requires_postgres` / `requires_kafka` / `requires_mongo` ile işaretli testler
+atlanır. Her test geçici bir veritabanı açar ve sonunda siler.
 """
 
 import os
@@ -52,11 +52,20 @@ def reachable(port: int) -> bool:
         return s.connect_ex(("localhost", port)) == 0
 
 
+MONGO_PORT = int(ENV.get("MONGO_PORT", "27017"))
+
 POSTGRES_UP = "POSTGRES_PASSWORD" in ENV and reachable(PG_PORT)
 KAFKA_UP = reachable(KAFKA_PORT)
+MONGO_UP = "MONGO_ROOT_PASSWORD" in ENV and reachable(MONGO_PORT)
 
 requires_postgres = pytest.mark.skipif(not POSTGRES_UP, reason="compose Postgres çalışmıyor")
 requires_kafka = pytest.mark.skipif(not KAFKA_UP, reason="compose Kafka çalışmıyor")
+requires_mongo = pytest.mark.skipif(not MONGO_UP, reason="compose MongoDB çalışmıyor")
+
+
+def mongo_url() -> str:
+    """Testler için root bağlantısı; her test kendi geçici veritabanını açıp siler."""
+    return f"mongodb://root:{ENV['MONGO_ROOT_PASSWORD']}@localhost:{MONGO_PORT}/?authSource=admin"
 
 
 def pg_url(db: str) -> str:

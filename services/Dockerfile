@@ -21,9 +21,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=.,target=/src \
     cd /src && uv sync --frozen --no-dev --no-editable --package "${SERVICE}-service"
 
-# Migration dosyaları ve başlangıç script'i
-COPY services/${SERVICE}/alembic.ini /app/service/alembic.ini
-COPY services/${SERVICE}/alembic /app/service/alembic
+# Migration dosyaları (varsa; ör. Order History MongoDB kullanır, Alembic'i yoktur) ve başlangıç script'i
+RUN --mount=type=bind,source=services/${SERVICE},target=/svc \
+    mkdir -p /app/service && \
+    if [ -f /svc/alembic.ini ]; then cp -r /svc/alembic.ini /svc/alembic /app/service/; fi
 COPY services/start.sh /app/start.sh
 
 WORKDIR /app/service

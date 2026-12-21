@@ -8,7 +8,7 @@ from fd_common.context import set_service_name
 from fd_common.db import Database
 from fd_common.health import ReadinessCheck, health_router
 from fd_common.logging import configure_logging
-from fd_common.messaging.consumer import MessageConsumer
+from fd_common.messaging.consumer import BaseMessageConsumer
 from fd_common.messaging.kafka import create_producer, kafka_readiness
 from fd_common.messaging.publisher import OutboxPublisher
 from fd_common.middleware import CorrelationIdMiddleware
@@ -19,7 +19,7 @@ Hook = Callable[[FastAPI], Awaitable[None]]
 def create_app(
     settings: BaseServiceSettings,
     routers: Iterable[APIRouter] = (),
-    consumers: Iterable[MessageConsumer] = (),
+    consumers: Iterable[BaseMessageConsumer] = (),
     on_startup: Iterable[Hook] = (),
     on_shutdown: Iterable[Hook] = (),
     readiness_checks: dict[str, ReadinessCheck] | None = None,
@@ -45,6 +45,10 @@ def create_app(
         if db is not None:
             app.state.readiness_checks.setdefault("database", db.ping)
 
+        # Servis hook'ları önce: consumer'ların ihtiyaç duyduğu bağlantılar (ör. Mongo) hazır olsun.
+        for hook in startup_hooks:
+            await hook(app)
+
         producer = publisher = None
         if settings.KAFKA_BOOTSTRAP_SERVERS:
             producer = await create_producer(settings.KAFKA_BOOTSTRAP_SERVERS)
@@ -52,23 +56,26 @@ def create_app(
             if db is not None:
                 publisher = OutboxPublisher(db, producer, settings.SERVICE_NAME)
                 await publisher.start()
-                for consumer in consumer_list:
-                    await consumer.start(db, settings.KAFKA_BOOTSTRAP_SERVERS)
+            for consumer in consumer_list:
+                if consumer.needs_database:
+                    if db is None:
+                        raise RuntimeError(f"{consumer.group_id} consumer'ı DATABASE_URL ister")
+                    consumer.attach_db(db)
+                await consumer.start_consuming(settings.KAFKA_BOOTSTRAP_SERVERS)
         app.state.producer = producer
 
-        for hook in startup_hooks:
-            await hook(app)
         try:
             yield
         finally:
-            for hook in reversed(shutdown_hooks):
-                await hook(app)
             if producer is not None:
                 for consumer in consumer_list:
                     await consumer.stop()
                 if publisher is not None:
                     await publisher.stop()
                 await producer.stop()
+            # Hook'lar açılışın tersi sırayla: consumer'lar durduktan sonra bağlantılar kapanır.
+            for hook in reversed(shutdown_hooks):
+                await hook(app)
             if db is not None:
                 await db.dispose()
 
