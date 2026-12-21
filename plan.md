@@ -46,7 +46,7 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 ### Faz 2 – Servisler
 - [x] **4. Auth servisi + gateway güvenliği:** Rollü kullanıcılar, kayıt/giriş, JWT. Traefik ForwardAuth ile doğrulama yapılır, servislere kullanıcı/rol header'ı geçer.
 - [x] **5. Consumer + Restaurant servisleri:** Müşteri profili ve saga'daki "müşteriyi doğrula" adımı. Restoran/menü yönetimi, Redis cache, `Restaurant*`/`Menu*` event'leri.
-- [ ] **6. Order servisi – domain:** Order aggregate ve durum makinesi, restoran menüsünün event'lerle tutulan kopyası (replica), sipariş oluşturma/sorgulama API'si.
+- [x] **6. Order servisi – domain:** Order aggregate ve durum makinesi, restoran menüsünün event'lerle tutulan kopyası (replica), sipariş oluşturma/sorgulama API'si.
 - [ ] **7. Kitchen + Accounting servisleri:** Ticket yaşam döngüsü (oluştur/onayla/reddet/kabul/hazır) ve ödeme yetkilendirme simülasyonu (reddedilen kart kuralı). Saga katılımcısı olarak komut karşılayıcılar.
 - [ ] **8. Create Order + Cancel Order sagaları:** Order Service'te orkestratör, kalıcı saga durumu, compensating transaction'lar, semantic lock. Mutlu yol, reddedilen kart, geçersiz müşteri ve (geç kalmış) iptal senaryoları çalışır.
 - [ ] **9. Delivery servisi:** Kurye kaydı ve müsaitliği. Ticket kabul edilince teslimat planlanır, teslim alındı ve teslim edildi adımları işlenir.

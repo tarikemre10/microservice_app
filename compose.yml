@@ -103,6 +103,26 @@ services:
       - traefik.http.routers.restaurant.middlewares=fd-auth@docker
       - traefik.http.services.restaurant.loadbalancer.server.port=8000
 
+  order:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: order
+    environment:
+      SERVICE_NAME: order
+      API_PREFIX: /api/orders
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DATABASE_URL: postgresql+asyncpg://order:${ORDER_DB_PASSWORD:?Variable not set}@postgres:5432/order
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.order.rule=PathPrefix(`/api/orders`)
+      - traefik.http.routers.order.entrypoints=http
+      - traefik.http.routers.order.middlewares=fd-auth@docker
+      - traefik.http.services.order.loadbalancer.server.port=8000
+
   # -------------------------------------------------------------- altyapı
 
 
@@ -120,8 +140,8 @@ services:
       - --accesslog=true
       - --log.level=INFO
     ports:
-      - "${GATEWAY_PORT:-80}:80"
-      - "${TRAEFIK_DASHBOARD_PORT:-8090}:8080"
+      - "${GATEWAY_PORT:-8085}:80"
+      - "${TRAEFIK_DASHBOARD_PORT:-8095}:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     healthcheck:

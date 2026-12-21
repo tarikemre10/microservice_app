@@ -44,7 +44,7 @@ Then   sipariş APPROVAL_PENDING durumunda oluşturulur
 **S2 – Kart reddi (M2, compensation)**
 ```
 Given  S1'deki koşullar
-When   müşteri test red kartıyla (4000 0000 0000 0002) sipariş verir
+When   müşteri test red kartıyla (sonu 0002 ile biten kart, örn. 4000 0000 0000 0002) sipariş verir
 Then   kart yetkilendirmesi başarısız olur
   And  ticket CREATE_REJECTED, sipariş REJECTED durumuna geçer
 ```

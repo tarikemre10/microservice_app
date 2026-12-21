@@ -56,7 +56,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 |---|---|---|
 | K29 | **Tek PostgreSQL sunucusu, servis başına ayrı veritabanı ve kullanıcı** | Makinede 15 GB RAM vardı ve sadece ~3 GB boştu; 7 ayrı Postgres container'ı fazla olurdu. Servis kullanıcısı başka servisin veritabanına bağlanamaz (`REVOKE CONNECT`), yani *database per service* mantıksal olarak korunur. Üretimde ayrı sunuculara taşınabilir. |
 | K30 | Kafka topic'leri **init container** ile açılır: 9 topic, 3'er partition; otomatik topic oluşturma **kapalı** | Topic listesi kodda açıkça görünür. Yazım hatasıyla yanlış topic açılması engellenir. 3 partition, servisleri çoğaltınca paralel tüketimi mümkün kılar. |
-| K31 | Araç arayüzleri **ayrı portlarda** (Traefik 8090, Kafka UI 8081, Jaeger 16686) | `*.localhost` alt alan adları bazı sistemlerde sorun çıkarabilir. |
+| K31 | Araç arayüzleri **ayrı portlarda** (Traefik 8095, Kafka UI 8081, Jaeger 16686) | `*.localhost` alt alan adları bazı sistemlerde sorun çıkarabilir. |
 | K32 | Kafka heap 384 MB, container'lara **bellek sınırı** | RAM kısıtı. Tüm altyapı ~1 GB ile çalışıyor. |
 | K33 | Şifreler `.env`'de, `make env` ile **rastgele üretilir**; `.env` git'e girmez | Varsayılan şifre ile çalışan bir sistem olmaz. Gizli bilgiler repoya girmez. |
 | K34 | Şimdilik **yerel git**; GitHub Aşama 15'te açılacak | CI aşamasına kadar uzak repoya gerek yok. |
@@ -123,6 +123,18 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K75 | Redis hatası isteği **bozmaz**: kısa zaman aşımı (0,5 sn), hata loglanır, istek DB'den karşılanır. Redis readiness kontrolüne eklenmedi. | Redis'i zorunlu bağımlılık yapmak | Cache bir hızlandırıcıdır, bağımlılık değildir (dayanıklılık). Redis düşünce servis `not ready` olursa Traefik trafiği keser; bu istenmez. |
 | K76 | Ortak test yardımcıları genişletildi: `api_client` (uygulama + geçici DB + HTTP istemcisi), `as_user` (gateway header'ları). Cache testlerinde bellekte çalışan sahte Redis kullanıldı. | Her servisin kendi fixture'ı; fakeredis paketi | Tekrar yok. Sahte Redis, cache davranışını (isabet, silme, Redis düşükken DB'ye dönme) ek bağımlılık olmadan test eder. |
 
+### 1.8 Aşama 6 – Order servisi (domain)
+
+| # | Karar | Değerlendirilen alternatifler | Gerekçe |
+|---|---|---|---|
+| K77 | Kart numarasından **yalnızca son 4 hane** saklanır; tam numara doğrulanıp (16 hane, boşluk/tire temizlenir) atılır, event'lere de girmez. Aşama 7'deki red kuralı "**sonu 0002 ile biten kart**" olacak. | Tam numarayı saga durumunda ve `AuthorizeCard` komutunda taşıyıp saga bitince silmek | Gereksinimlerdeki "kartın yalnızca son 4 hanesi saklanır" kuralı korunur; outbox ve Kafka'da tam numara kalmaz. Ödeme simülasyon olduğu için son 4 hane yeterli. |
+| K78 | Durum makinesi ve sipariş kuralları DB'den bağımsız **saf domain modülünde** (`domain.py`): geçiş tablosu + `next_state`, `build_order`. `Order` modelinin `approve/reject/begin_cancel/confirm_cancel/undo_cancel` metotları bu tabloyu kullanır; tablodaki 5 geçiş dışındaki her geçiş `UnsupportedStateTransition` verir. | Durum kontrollerinin API/saga koduna dağılması | Kitaptaki aggregate yaklaşımı (Böl. 5): iş kuralları tek yerde, DB'siz unit test edilir. Aşama 8'deki saga bu metotları çağırır. |
+| K79 | **Fiyat ve ürün adı sunucuda belirlenir:** istemci yalnızca ürün id'si ve miktar gönderir; fiyat Order'daki menü kopyasından alınır. Aynı ürün birden fazla satırda gelirse miktarlar toplanır (ürün başına 1–20 adet). | İstemcinin fiyat göndermesi | İstemci fiyatı manipüle edemez. Siparişte fiyat ve ad **anlık kopya** olarak saklanır; menü sonradan değişse de eski sipariş bozulmaz. |
+| K80 | Order, restoran menüsünün **kopyasını (replica)** `RestaurantCreated`/`MenuRevised` ile tutar (`order_restaurants`, `order_menu_items`); sipariş anında Restaurant servisine çağrı yapılmaz. Menü her event'te silinip yeniden yazılır. | Sipariş anında Restaurant'a senkron HTTP çağrısı | Restaurant servisi kapalıyken de sipariş verilebilir (dayanıklılık); servisler arası senkron bağımlılık yok (services.md §3). Bedeli eventual consistency: yeni açılan restoran birkaç yüz ms boyunca 404 dönebilir. |
+| K81 | `POST /api/orders` opsiyonel **`Idempotency-Key`** header'ı alır. Aynı müşteri aynı anahtarla tekrar gönderirse yeni sipariş açılmaz, ilk sipariş 200 ile döner. `(consumer_id, idempotency_key)` unique kısıtı eşzamanlı istekleri de yakalar. | Önlem almamak | Ağ hatası sonrası yeniden deneme ya da çift tıklama iki sipariş ve iki saga başlatmaz. Kafka tarafındaki idempotent consumer'ın HTTP tarafındaki karşılığı. |
+| K82 | Sipariş, satırları ve `OrderCreated` **tek transaction'da** yazılır (outbox, key = orderId). Saga başlatma Aşama 8'de aynı transaction'a eklenecek. | Event'i saga ile birlikte Aşama 8'de eklemek | Order History (Aşama 10) bu event'i şimdiden alabilir; Aşama 8 yalnızca saga'yı ekler. |
+| K83 | Başka müşterinin siparişi istendiğinde **404** döner (403 değil). | 403 | Siparişin var olup olmadığı dışarıya sızdırılmaz. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -141,6 +153,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S10 | 4 | Makine yeniden başladıktan sonra auth sürekli yeniden başlıyordu: auth'ta `restart: unless-stopped` vardı ama Postgres/Kafka'da yoktu; Docker yalnızca auth'u başlattı, DB adresi çözülemedi. | Tüm uzun ömürlü altyapı container'larına aynı restart politikası eklendi (K67). |
 | S11 | 4 | Tarayıcıda süresi dolmuş token kalırsa, onu taşıyan her istek (login dahil) gateway'de 401 alır. | Doğru davranış (bozuk token anonim sayılmamalı). Frontend (Aşama 13) 401 alınca token'ı silecek, login isteğine token eklemeyecek. |
 | S12 | 5 | Testler bir hata yakaladı: yeni oluşturulan ya da düzenlenen menü, isme göre değil ekleme sırasına göre dönüyordu ve fiyatlar girildiği gibi (`25`, `25.00` yerine) çıkıyordu. Nesneler flush'tan sonra DB'den yeniden okunmadığı için ilişkinin `order_by` ayarı ve `NUMERIC(10,2)` yuvarlaması uygulanmıyordu. Sonuç olarak aynı restoranın cache'teki ve DB'deki hali farklı olabilirdi. | Fiyat girişte 2 haneye yuvarlanır; menü çıktıda ve event'te her zaman isme göre sıralanır. |
+| S13 | 6 | Aynı `Idempotency-Key` ile eşzamanlı iki istekte unique ihlali `commit`'te değil, satırın yazıldığı `flush`'ta oluşur (ikinci transaction, ilki commit edilene kadar unique index'te bekler, sonra hata alır). Hata yalnızca commit etrafında yakalansaydı ikinci istek 500 dönerdi. | `try` bloğu flush + outbox + commit'i birlikte kapsar; hata gelirse rollback yapılır ve kazanan sipariş 200 ile döner. 5 eşzamanlı istekle test edildi (tek sipariş, tek event). |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -169,6 +182,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Teslim garantisi tartışması: at-least-once + idempotent consumer = etkin olarak exactly-once (K52, K53).
 - Saga katılımcısı olarak Consumer (Aşama 5): `VerifyConsumer` komutu → `VerifyConsumerReply` (SUCCESS / FAILURE + reason), saga_id korunur. Kaynak: `services/consumer/src/consumer_service/handlers.py`.
 - Restaurant aggregate'i (Restaurant + MenuItem) ve tam menü değiştirme kuralları (K72).
+- Order aggregate'i (Order + OrderLineItem), durum makinesi ve geçiş tablosu (K78); sipariş kuralları (K79); menü kopyası (K80). Kaynak: `services/order/src/order_service/domain.py`, `models.py`.
+- Idempotency-Key akışı (K81): bir sequence diyagramı (ilk istek 201, tekrar 200) eklenebilir.
 - Kimlik (Aşama 4): `User` modeli, JWT içeriği (`sub`, `role`, `exp`), `fd_common.security` (`get_current_user`, `require_roles`). Kaynak: `services/auth/`, `libs/common/src/fd_common/security.py`.
 
 ### 3.4 Mimari tasarım
@@ -188,6 +203,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Tek node Kafka: geliştirme için yeterli, üretimde en az 3 broker ve replication factor 3 gerekir.
 - Senkron çağrı yok: dayanıklılık artar, ama veri kopyaları (replica) ve event şemalarının yönetimi gerekir.
 - Orkestrasyon: akış merkezi ve anlaşılır, ama Order servisi daha fazla sorumluluk taşır.
+- Veri kopyaları (replica): Order menüyü kendisi tuttuğu için Restaurant'a bağımlı değil, ama yeni restoran ya da menü değişikliği kısa bir süre gecikmeli görünür (K80).
 
 **İyileştirme önerileri** (kapsam dışı bırakılanlar)
 - Event sourcing (Böl. 6)
@@ -204,6 +220,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Cache geçersiz kılmanın event'le yapılması (restaurant.events'i dinleyen bir invalidator); çok bölgeli kurulumda gerekli
 - Login için brute-force koruması (hesap kilitleme; rate limit Aşama 12'de gateway'de)
 - Python 3.14'e geçiş, Alembic loglarının da JSON olması
+- Idempotency-Key ile gelen tekrarlanan istekte gövdenin de aynı olduğunun kontrolü (gövde hash'i; farklıysa 422) ve anahtarların belirli süre sonra silinmesi
+- Gerçek ödeme altyapısında kart numarası yerine ödeme sağlayıcısının token'ı (tokenization)
 
 ### 3.6 Video için gösterilecekler
 - `make up` ile tek komutla ayağa kalkış; Traefik panelinde servislerin otomatik keşfi.

@@ -25,7 +25,7 @@ Tüm istekler `/api/...` ile gateway'den girer. Traefik her isteği ForwardAuth 
 | consumer | `GET /api/consumers/me` | müşteri | profil |
 | restaurant | `GET /api/restaurants`, `GET /api/restaurants/{id}` | herkes | findRestaurants, getRestaurant (cache'li) |
 | restaurant | `POST /api/restaurants`, `GET /api/restaurants/mine`, `PUT /api/restaurants/{id}/menu` | restoran | createRestaurant, reviseMenu |
-| order | `POST /api/orders`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel` | müşteri | createOrder, cancelOrder |
+| order | `POST /api/orders` (opsiyonel `Idempotency-Key` header'ı), `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel` | müşteri | createOrder, getOrder, cancelOrder |
 | kitchen | `GET /api/kitchen/tickets` | restoran | findTickets |
 | kitchen | `POST /api/kitchen/tickets/{id}/accept`, `.../preparing`, `.../ready` | restoran | acceptOrder, notePreparationStarted, noteOrderReadyForPickup |
 | accounting | `GET /api/accounting/payments/{orderId}` | müşteri | ödeme durumu (bilgi amaçlı) |

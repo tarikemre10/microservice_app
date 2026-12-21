@@ -13,6 +13,7 @@ members = [
     "consumer-service",
     "fd-common",
     "food-delivery",
+    "order-service",
     "restaurant-service",
 ]
 
@@ -403,6 +404,7 @@ dependencies = [
     { name = "auth-service" },
     { name = "consumer-service" },
     { name = "fd-common" },
+    { name = "order-service" },
     { name = "restaurant-service" },
 ]
 
@@ -419,6 +421,7 @@ requires-dist = [
     { name = "auth-service", editable = "services/auth" },
     { name = "consumer-service", editable = "services/consumer" },
     { name = "fd-common", editable = "libs/common" },
+    { name = "order-service", editable = "services/order" },
     { name = "restaurant-service", editable = "services/restaurant" },
 ]
 
@@ -736,6 +739,17 @@ sdist = { url = "https://files.pythonhosted.org/packages/ce/34/4c10355ecd42186c1
 wheels = [
     { url = "https://files.pythonhosted.org/packages/df/7a/5fb1f2575720f2eede57a24fa0b30a44b12e38d3ca1ca1268a4df2b6475b/opentelemetry_api-1.46.2-py3-none-any.whl", hash = "sha256:fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e", size = 66146, upload-time = "2026-12-17T10:10:55.957Z" },
 ]
+
+[[package]]
+name = "order-service"
+version = "0.1.0"
+source = { editable = "services/order" }
+dependencies = [
+    { name = "fd-common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "fd-common", editable = "libs/common" }]
 
 [[package]]
 name = "packaging"
