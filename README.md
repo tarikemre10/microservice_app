@@ -17,6 +17,8 @@ make dlq     # dead letter topic'teki mesajlar
 make consumer-groups  # hangi kopya hangi partition'ı okuyor
 ```
 
+**Arayüz:** http://localhost:8085 (aşağıdaki demo hesaplarından biriyle giriş yapın).
+
 ## Demo hesapları (`make seed`)
 Tüm hesapların şifresi: `Demo1234!`
 
@@ -34,6 +36,7 @@ Kart numarası `...0002` ile biterse ödeme reddedilir (compensation senaryosu).
 
 | Araç | Adres |
 |---|---|
+| Arayüz (React) | http://localhost:8085 |
 | API Gateway (Traefik) | http://localhost:8085/api/... |
 | Traefik paneli | http://localhost:8095 |
 | Kafka UI | http://localhost:8081 |
@@ -52,6 +55,21 @@ Kart numarası `...0002` ile biterse ödeme reddedilir (compensation senaryosu).
   Sonra Jaeger'da `http://localhost:16686/trace/<trace_id>` adresini açın. Gateway, auth, saga'nın bütün adımları ve event'ler tek trace'te görünür. Ayrıca Jaeger'da servis olarak `traefik`, işlem olarak `POST` seçip arayabilirsiniz.
 - **Metrikler:** Grafana ana sayfasındaki "Food Delivery – Servisler" panosu. Grafana admin şifresi `.env`'deki `GRAFANA_ADMIN_PASSWORD`.
 - Ayrıntı: [docs/messaging.md §8](docs/messaging.md).
+
+## Arayüz
+Müşteri ekranları: restoranlar → menü → sepet → sipariş → siparişlerim (durum 3 sn'de bir kendiliğinden yenilenir, zaman çizelgesi, iptal). Restoran (`/kitchen`) ve kurye (`/courier`) ekranları Aşama 14'te.
+
+Geliştirme (yığın `make up` ile çalışırken, API istekleri Vite proxy'siyle gateway'e gider):
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173
+npm test           # vitest
+npm run lint       # biome
+```
+
+`make lint` / `make test` Python ile birlikte frontend'i de kontrol eder.
 
 ## Ölçekleme
 ```bash

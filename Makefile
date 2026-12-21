@@ -2,14 +2,17 @@
 
 test:
 	uv run pytest -q
+	cd frontend && npm test
 
 lint:
 	uv run ruff check .
 	uv run ruff format --check .
+	cd frontend && npm run lint && npm run typecheck
 
 format:
 	uv run ruff check --fix .
 	uv run ruff format .
+	cd frontend && npm run format
 
 # .env yoksa .env.example'dan üretir; her "changeme" değeri rastgele bir şifre olur.
 env:

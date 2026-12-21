@@ -58,4 +58,4 @@ Servisler birbirine **senkron HTTP çağrısı yapmaz**. Tüm işbirliği Kafka 
 | Redis | Restoran/menü cache |
 | Jaeger | Dağıtık izleme (OpenTelemetry, OTLP/gRPC 4317) |
 | Prometheus + Grafana | Metrikler: servislerin `/metrics` ucu ve Traefik kazınır, Grafana'da hazır pano |
-| Frontend (React) | Müşteri, restoran ve kurye ekranları |
+| Frontend (React + nginx) | Müşteri, restoran ve kurye ekranları. Traefik'te `PathPrefix(/)`, öncelik 1: `/api/...` dışındaki her yol nginx'e gider, nginx bilinmeyen yolları `index.html`'e düşürür (SPA). Arayüz ve API aynı adreste olduğu için CORS yok. |

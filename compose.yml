@@ -250,6 +250,30 @@ services:
       - traefik.http.services.order-history.loadbalancer.healthcheck.interval=2s
       - traefik.http.services.order-history.loadbalancer.healthcheck.timeout=1s
 
+  # Arayüz (React, nginx). API ile aynı adresten sunulur: CORS gerekmez. Öncelik 1 olduğu için
+  # /api/... router'ları her zaman önce eşleşir; geri kalan her yol buraya düşer.
+  frontend:
+    restart: unless-stopped
+    build:
+      context: frontend
+    networks: [fooddelivery]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.frontend.rule=PathPrefix(`/`)
+      - traefik.http.routers.frontend.priority=1
+      - traefik.http.routers.frontend.entrypoints=http
+      - traefik.http.routers.frontend.middlewares=fd-ratelimit@file
+      - traefik.http.services.frontend.loadbalancer.server.port=80
+
   # -------------------------------------------------------------- altyapı
 
 

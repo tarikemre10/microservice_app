@@ -212,6 +212,18 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K129 | **Seed API üzerinden** (`make seed`, `scripts/seed.py`): 3 restoran (menüleriyle), 2 müşteri, 2 kurye; ortak demo şifresi. Kayıtlı e-posta ve restoranı olan sahip atlanır; 429 alırsa `Retry-After` kadar bekler. | Doğrudan SQL | Event'ler kopyalara (Consumer, Order, Kitchen, Delivery) normal yoldan ulaşır (kullanıcı kararı). Ölçüldü: 1,7 sn; ikinci çalıştırma hiçbir şey eklemedi. |
 | K130 | **Ölçekleme** için kod değişikliği gerekmedi: servislerin host portu yok. Kopyalar arasındaki güvenlik kilitlerle sağlanıyor: outbox lideri (advisory lock), timeout bekçisi (SKIP LOCKED), kurye ataması (advisory lock), consumer group (partition paylaşımı). | – | `--scale order=2 --scale kitchen=2` ile doğrulandı: Traefik 2 server, Prometheus 2'şer hedef, partition'lar iki kopyaya dağıldı. Sipariş akarken bir order kopyası durduruldu: 3 koşuda 36 siparişin 36'sı APPROVED, kullanıcıya hiç hata dönmedi. |
 
+### 1.15 Aşama 13 – Frontend temeli ve müşteri ekranları
+
+| # | Karar | Alternatif | Gerekçe |
+|---|---|---|---|
+| K131 | Arayüz `full-stack-fastapi-template`'in React frontend'inden **sadeleştirilerek** alındı: Vite, TanStack Router/Query, Tailwind + shadcn/ui bileşenleri, Biome, tema, sidebar, AuthLayout. Çıkarılanlar: openapi-ts istemcisi, Items/Admin/ayarlar/şifre sıfırlama sayfaları, axios, react-table, Playwright. Paket yöneticisi **npm** (template bun kullanıyor). | Sıfırdan; Next.js | Hazır, tutarlı bileşen seti; öğrenme yükü az. Makinede bun yok; npm Node ile geliyor. |
+| K132 | Arayüz compose'da **ayrı container** (nginx, 64 MB) ve **gateway arkasında**: `/` → frontend (öncelik 1), `/api` → servisler. Geliştirmede Vite proxy'si aynı düzeni kurar. | Ayrı port + CORS | Aynı origin: CORS ve ayrı adres ayarı gerekmez; rate limit gateway'de (kullanıcı kararı). İçerik özetli dosya adları (`/assets/*`) 1 yıl, `index.html` `no-cache`. |
+| K133 | API istemcisi **elle yazılmış, tipli küçük modül** (`src/api/`, fetch). 401'de token silinip girişe gidilir; FastAPI `detail` (metin ya da doğrulama listesi) ve 429 Türkçe mesaja çevrilir. | openapi-ts ile üretim | Yedi servisin OpenAPI şemasını birleştirmek gerekirdi; arayüzün kullandığı uç sayısı az (kullanıcı kararı). |
+| K134 | **Sepet istemcide** (localStorage), tek restorana ait. Başka restorandan ürün eklenince onay sorulup sepet sıfırlanır. Hesaplar kuruş cinsinden tam sayı (fiyatlar API'den metin gelir). | Sunucuda sepet servisi | Sipariş tek restorana verilir; sepet onaylanana kadar iş kuralı yok, ek servis gereksiz. Minimum tutar istemcide uyarı + buton pasif, son kontrol yine Order'da (422). |
+| K135 | **`Idempotency-Key` sepet başına bir kez** üretilir (`crypto.randomUUID`), sipariş başarılı olunca sepetle birlikte yenilenir. | Her tıklamada yeni anahtar | Çift tıklama ya da ağ hatasından sonra yeniden deneme ikinci sipariş açmaz (K81 arayüzde kullanılıyor). |
+| K136 | Durum takibi **polling** (TanStack Query `refetchInterval`, 3 sn); sipariş son duruma (DELIVERED/REJECTED/CANCELLED) gelince durur. Detay okuma modelinden (Order History), iptal düğmesi ve iptal reddi nedeni Order servisinden okunur. Okuma modeli geriden geldiği için ilk 404'ler "Sipariş işleniyor…" gösterilip 1 sn arayla yeniden denenir. | WebSocket / SSE | Ek altyapı ve gateway ayarı gerekmez; 3 sn gecikme sipariş takibi için yeterli. Eventual consistency arayüzde açıkça ele alındı (S19). |
+| K137 | **Rol koruması** rota düzeyinde (`beforeLoad`): `me` sorgusu önbellekten okunur, rol uymazsa kullanıcı kendi ana sayfasına gider (müşteri `/restaurants`, restoran `/kitchen`, kurye `/courier`). Sidebar menüsü role göre. | Yalnızca menüyü gizlemek | Doğrudan URL ile de girilemez. Asıl yetki kontrolü yine serviste (X-User-Role). |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -245,6 +257,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S25 | 12 | Sipariş akarken bir order kopyası durdurulunca bazı istekler 15 sn askıda kaldı, biri 504 döndü. Kopya kapanınca IP'si ağdan kalkıyor: bağlantı reddedilmiyor, cevapsız kalıyor. Traefik varsayılan 30 sn bağlantı süresi doluncaya kadar bekliyor, retry hiç devreye girmiyordu. | Bağlantı süresi 1 sn, retry 4 deneme ve 2 sn aralıklı aktif health check (K127). 3 koşuda 0 hata. |
 | S26 | 12 | Traefik loglarında başka bir projenin router'ları için hata (`https-redirect@docker does not exist`) çıkıyordu: Docker provider makinedeki bütün container'ları görüyordu. | Provider'a compose proje adı kısıtı eklendi (K128). |
 | S27 | 12 | Postgres yeniden başlarken `GET /api/orders/{id}` birkaç kez 500 döndü. | Mesaj tarafı doğru çalıştı (geçici hata → bekleme, sipariş tamamlandı). HTTP tarafında DB yokken 500 yerine 503 + `Retry-After` dönmek iyileştirme önerisi. |
+| S28 | 13 | `npm install` "Cannot read properties of null (reading 'edgesOut')" ile çöktü. npm 10.9'un bağımlılık ağacı hatası; gerçek bir sürüm çakışması yok. | `.npmrc`'ye `legacy-peer-deps=true`; Docker build'de de aynı dosya kullanılıyor. |
+| S29 | 13 | Kurye satırı "Kurye: Kurye: Zeynep" görünüyordu: Order History `courier` alanını zaten etiketli metin olarak veriyor. | Arayüz alanı olduğu gibi gösteriyor (etiket tek yerde, okuma modelinde). |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -295,7 +309,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - **Güvenlik akışı (Access token deseni, s. 354):** istemci → Traefik → ForwardAuth (`/api/auth/verify`) → token geçerliyse `X-User-Id`/`X-User-Role` eklenir → servis rolü kontrol eder. Bunun için bir sequence diyagramı çizilecek; "yumuşak" doğrulama ve header sahteciliğine karşı koruma (K59) anlatılacak.
 - **Teknoloji seçimleri ve gerekçeleri:** Bölüm 1'deki K tablosu özetlenecek.
 - **Hocanın örneğiyle karşılaştırma** (`microservices-sample`): Zuul ↔ Traefik, Consul ↔ Docker discovery, RabbitMQ ↔ Kafka, Mongo+MySQL ↔ Postgres+Mongo+Redis, ELK ↔ JSON log + Jaeger + Prometheus/Grafana.
-- **Template kullanımı:** `full-stack-fastapi-template`'ten alınanlar (config yapısı, Alembic, uv'li Dockerfile adımları, prestart mantığı, React arayüz) ve bizim yazdıklarımız açıkça ayrılacak.
+- **Template kullanımı:** `full-stack-fastapi-template`'ten alınanlar (config yapısı, Alembic, uv'li Dockerfile adımları, prestart mantığı, React arayüz) ve bizim yazdıklarımız açıkça ayrılacak. Arayüzde template'ten gelen: Vite/TS/Biome ayarları, `components/ui` (shadcn), sidebar, AuthLayout, tema, toast. Bizim yazdıklarımız: `src/api/` istemcisi, sepet (`features/cart`), rol yönlendirmesi, bütün müşteri sayfaları, nginx + Dockerfile (K131).
+- **Arayüz ↔ arka uç:** aynı origin + gateway (K132), polling ve okuma modelinin gecikmesinin arayüzde ele alınması (K136), Idempotency-Key (K135). Ekran görüntüleri: restoran listesi, sepet (minimum uyarısı), sipariş detayı + zaman çizelgesi, reddedilen sipariş.
 
 ### 3.5 Değerlendirme, tartışma ve iyileştirme önerileri
 **Tartışılacak ödünleşimler (trade-off)**
@@ -345,5 +360,6 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - `--scale order=2`: Traefik'te iki server, sipariş akarken bir kopyayı durdurmak → hata yok.
 - Login'e hızlı istek → 429.
 - `make seed` ile hazır demo verisi.
+- Arayüz (http://localhost:8085): ayse@example.com ile giriş → restoran → sepete ürün → sipariş → detayda durumun kendiliğinden ilerlemesi ve zaman çizelgesi; `…0002` kartla "Reddedildi – Kart reddedildi"; "İptal et"; Pide Salonu'nda minimum tutar uyarısı; restoran hesabıyla girişte `/kitchen`'a yönlendirme.
 - Jaeger'da bir siparişin tüm servislerdeki izi (tek trace, gateway'den order-history'ye); loglarda aynı `request_id` ve `trace_id`.
 - Grafana panosu: siparişler verilirken istek/sn, p95 gecikme ve Kafka mesaj grafiklerinin hareketi; Prometheus Targets sayfası.
