@@ -100,8 +100,8 @@ Then   sipariş APPROVAL_PENDING olarak kabul edilir, mesaj Kafka'da bekler
 
 | Kategori | Gereksinim | Nasıl karşılanır |
 |---|---|---|
-| Ölçeklenebilirlik | Her servis bağımsız olarak çoğaltılabilmeli. | Durumsuz servisler, Kafka consumer group, Traefik yük dengeleme |
-| Dayanıklılık | Bir servisin çökmesi tüm sistemi durdurmamalı; mesaj kaybolmamalı. | Asenkron mesajlaşma, transactional outbox, Kafka kalıcılığı, retry + dead letter topic |
+| Ölçeklenebilirlik | Her servis bağımsız olarak çoğaltılabilmeli. | Durumsuz servisler, Kafka consumer group, Traefik yük dengeleme; `docker compose up --scale` ile gösterildi (outbox lideri, timeout bekçisi ve kurye ataması kopyalar arasında kilitle güvenli) |
+| Dayanıklılık | Bir servisin çökmesi tüm sistemi durdurmamalı; mesaj kaybolmamalı. | Asenkron mesajlaşma, transactional outbox, Kafka kalıcılığı, geçici hatada süresiz retry + kalıcı hatada dead letter topic, saga zaman aşımı, gateway'de retry + health check + rate limit |
 | Tutarlılık | Servisler arası işlemler sonunda tutarlı olmalı. | Saga + compensating transaction, semantic lock (`*_PENDING` durumları), idempotent consumer |
 | Performans | Menü okumaları hızlı olmalı; sipariş sorguları servisler arası join gerektirmemeli. | Redis cache, CQRS okuma modeli (Order History) |
 | Güvenlik | Yalnızca yetkili roller ilgili işlemleri yapabilmeli; hassas veri saklanmamalı. | JWT, gateway'de ForwardAuth, rol kontrolü, parola hash, kart numarasının yalnızca son 4 hanesi saklanır |

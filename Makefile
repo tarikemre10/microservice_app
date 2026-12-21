@@ -1,4 +1,4 @@
-.PHONY: env up down clean logs ps topics test lint format rebuild-order-history
+.PHONY: env up down clean logs ps topics test lint format rebuild-order-history seed dlq consumer-groups
 
 test:
 	uv run pytest -q
@@ -37,6 +37,21 @@ ps:
 
 topics:
 	docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe
+
+# Demo verisi: 3 restoran (menüleriyle), 2 müşteri, 2 kurye. Gateway üzerinden; tekrar çalıştırılabilir.
+seed:
+	uv run python scripts/seed.py
+
+# Dead letter topic'teki mesajlar, dlq.* header'larıyla (hangi consumer, neden).
+dlq:
+	docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+		--topic dead-letters --from-beginning --timeout-ms 3000 \
+		--property print.headers=true --property print.timestamp=true 2>/dev/null || true
+
+# Consumer group'lar: hangi kopya hangi partition'ı okuyor, gecikme (lag).
+consumer-groups:
+	docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+		--describe --all-groups
 
 # Order History okuma modelini Kafka'daki event'lerden baştan kurar (CQRS replay):
 # servisi durdurur, Mongo koleksiyonunu siler, consumer group offset'lerini başa alır, başlatır.

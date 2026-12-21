@@ -23,20 +23,31 @@ Tüm mesajlar transactional outbox ile gönderilir. Her mesajın benzersiz bir `
 | `kitchen.commands` | `CreateTicket`, `ApproveTicket`, `RejectTicket`, `BeginCancelTicket`, `ConfirmCancelTicket` | order (saga) |
 | `accounting.commands` | `AuthorizeCard`, `ReverseAuthorization` | order (saga) |
 | `order.saga-replies` | Tüm komutların cevapları | consumer, kitchen, accounting |
+| `dead-letters` | İşlenemeyen mesajlar (orijinal bayt + `dlq.*` header'ları), §9 | tüm consumer'lar |
 
 ## 3. Create Order Saga (orkestrasyon)
 Kitaptaki Tablo 4.1 ile aynıdır. Orkestratör Order servisindedir; kendi adımlarını (1 ve 6) yerel olarak yapar.
 
-| # | Servis | İşlem | Compensation | Tür |
-|---|---|---|---|---|
-| 1 | order | Siparişi `APPROVAL_PENDING` oluştur | `rejectOrder` → `REJECTED` | compensatable |
-| 2 | consumer | `VerifyConsumer` | – | salt okuma |
-| 3 | kitchen | `CreateTicket` → `CREATE_PENDING` | `RejectTicket` → `CREATE_REJECTED` | compensatable |
-| 4 | accounting | `AuthorizeCard` | – | **pivot** |
-| 5 | kitchen | `ApproveTicket` → `AWAITING_ACCEPTANCE` | – | retriable |
-| 6 | order | Siparişi `APPROVED` yap | – | retriable |
+| # | Servis | İşlem | Compensation | Tür | Zaman aşımında |
+|---|---|---|---|---|---|
+| 1 | order | Siparişi `APPROVAL_PENDING` oluştur | `rejectOrder` → `REJECTED` | compensatable | – |
+| 2 | consumer | `VerifyConsumer` | – | salt okuma | geri sar |
+| 3 | kitchen | `CreateTicket` → `CREATE_PENDING` | `RejectTicket` → `CREATE_REJECTED` | compensatable | geri sar (bu adımdan) |
+| 4 | accounting | `AuthorizeCard` | `ReverseAuthorization`* | **pivot** | geri sar (bu adımdan) |
+| 5 | kitchen | `ApproveTicket` → `AWAITING_ACCEPTANCE` | – | retriable | komutu yeniden gönder |
+| 6 | order | Siparişi `APPROVED` yap | – | retriable | – |
 
 Hata durumunda tamamlanmış compensatable adımlar ters sırayla geri alınır. Örneğin 4. adımda kart reddedilirse: `RejectTicket` → sipariş `REJECTED`.
+
+\* Pivot'tan sonraki adımlar başarısız olmadığından bu compensation normal akışta hiç çalışmaz. Yalnızca `AuthorizeCard`'ın kendisi zaman aşımına uğrarsa gönderilir.
+
+**Zaman aşımı (Aşama 12).** Her komut gönderilirken saga'ya bir son tarih (`deadline_at`, varsayılan 30 sn) yazılır. Order'daki bekçi (`SagaTimeoutWatcher`) 5 sn'de bir süresi geçmiş sagaları bulur ve adımın politikasını uygular:
+- **geri sar:** Komut belki işlenmiştir; bu yüzden geri sarma **zaman aşımına uğrayan adımdan** başlar. Neden `SAGA_TIMEOUT` olur.
+- **yeniden gönder:** Katılımcılar iş seviyesinde idempotent olduğu için aynı komut tekrar gönderilir.
+
+Compensation komutları her zaman yeniden gönderilir. Geç gelen cevap, saga artık başka bir cevap beklediği için yok sayılır.
+
+Kart iadesi ve ticket reddi tamamlanmadan sipariş `REJECTED` olmaz. Örneğin accounting kapalıysa `ReverseAuthorization` da onu bekler: sipariş beklemede kalır, accounting gelince önce `AuthorizeCard`'ı sonra `ReverseAuthorization`'ı işler (aynı anahtar, aynı partition, sıra korunur), sipariş `REJECTED (SAGA_TIMEOUT)` olur. Uzak compensation'ı olmayan adımda (ör. consumer kapalı) sipariş ~30 sn'de reddedilir.
 
 ```mermaid
 sequenceDiagram
@@ -70,6 +81,8 @@ Sadece restoran kabul etmeden önce iptal edilebilir. Kitaptaki *semantic lock* 
 | 3 | accounting | `ReverseAuthorization` | – | retriable |
 | 4 | kitchen | `ConfirmCancelTicket` → `CANCELLED` | – | retriable |
 | 5 | order | Siparişi `CANCELLED` yap | – | retriable |
+
+Zaman aşımında bu saga'nın bütün komutları yeniden gönderilir. İptal müşteri isteğidir; sipariş `CANCEL_PENDING` kilidinde kalır ve katılımcı geri gelince tamamlanır.
 
 ### Uygulama: saga çerçevesi
 İki saga da Order servisindeki küçük bir çerçeveyle tanımlanır (`services/order/src/order_service/saga/`). Her saga bir adım listesidir; adımda ileri yönde bir komut ya da yerel işlem, geri sarmada bir compensation komutu ya da yerel işlem bulunur. Saga durumu `saga_instances` tablosunda kalıcıdır (hangi adımda, hangi cevabı bekliyor, ileri mi geri mi gidiyor).
@@ -209,8 +222,35 @@ Her servis kökte `/metrics` ucunu açar. Bu uç API önekinin dışında olduğ
 |---|---|---|
 | `http_requests_total` | service, method, route (şablon), status | `CorrelationIdMiddleware` |
 | `http_request_duration_seconds` (histogram) | service, method, route | aynı |
-| `messages_processed_total` | consumer, type, result (`ok` / `duplicate` / `failed`) | `BaseMessageConsumer.handle` |
+| `messages_processed_total` | consumer, type, result (`ok` / `duplicate` / `dead_lettered` / `failed`) | `BaseMessageConsumer.handle` |
+| `message_retries_total` | consumer, kind (`transient` / `permanent`) | aynı |
+| `saga_timeouts_total` | saga, step, action (`compensate` / `retry`) | Order, `SagaTimeoutWatcher` |
 | `outbox_published_total` | topic | `OutboxPublisher` |
 | `traefik_service_requests_total` vb. | service, code | Traefik |
 
 Grafana'daki "Food Delivery – Servisler" panosu otomatik yüklenir. Panellerde istek/sn, p95 gecikme, 4xx/5xx, endpoint dağılımı, Kafka mesajları, outbox yayını ve gateway trafiği bulunur.
+
+## 9. Hata yönetimi ve dead letter topic (Aşama 12)
+
+Consumer (`libs/common/src/fd_common/messaging/consumer.py`) iki tür hatayı ayırır:
+
+| Hata | Örnek | Davranış |
+|---|---|---|
+| **Geçici** | DB/Mongo bağlantısı kopuk (`OperationalError`, `ConnectionFailure`, `OSError`) | Artan beklemeyle (0,5 → 10 sn) **süresiz** yeniden denenir. Partition bekler, mesaj kaybolmaz. `message_retries_total{kind="transient"}` |
+| **Kalıcı** | Kod hatası, beklenmeyen veri (`KeyError`, `IntegrityError`) | 3 deneme, sonra `dead-letters`'a yazılır ve offset ilerler. `messages_processed_total{result="dead_lettered"}` |
+| **Bozuk mesaj** | Zarf olarak çözülemeyen JSON | Doğrudan `dead-letters` |
+
+DLQ mesajı orijinal baytları ve header'ları (`traceparent` dahil) taşır. Eklenen header'lar:
+
+| Header | İçerik |
+|---|---|
+| `dlq.consumer` | Mesajı işleyemeyen consumer grubu |
+| `dlq.topic`, `dlq.partition`, `dlq.offset` | Mesajın asıl yeri |
+| `dlq.error` | Hata sınıfı ve mesajı (en fazla 500 karakter) |
+| `dlq.failed_at` | Zaman |
+
+Garanti: offset ancak mesaj işlendikten **ya da DLQ'ya yazıldıktan** sonra commit edilir. Kafka'ya yazılamıyorsa yazılana kadar denenir, yani mesaj hiçbir zaman sessizce kaybolmaz.
+
+`make dlq` DLQ'daki mesajları gösterir. Yeniden işleme (replay) elle yapılır; otomatik değildir.
+
+Bir consumer döngüsü çökerse servisin readiness'i (`consumers` kontrolü) başarısız olur.

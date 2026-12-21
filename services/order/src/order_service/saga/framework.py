@@ -9,7 +9,12 @@ Bir saga, adımlardan oluşan bir listedir (`SagaDefinition`). Her adımda en fa
 - `start()`: yerel adımları hemen çalıştırır, ilk komutta durup cevabını bekler.
 - `handle_reply()`: beklenen cevap gelince ileri gider; FAILURE gelirse tamamlanmış adımları
   ters sırayla geri sarar. Pivot'tan sonraki (retriable) bir adım ya da bir compensation
-  başarısız olursa saga FAILED olur (elle müdahale; zaman aşımı/yeniden deneme Aşama 12).
+  başarısız olursa saga FAILED olur (elle müdahale).
+- `handle_timeout()` (Aşama 12): cevap `deadline_at`'e kadar gelmezse adımın `on_timeout`
+  politikası uygulanır. `COMPENSATE`: komut belki işlenmiştir, geri sarma **bu adımdan**
+  başlar (failure_reason = SAGA_TIMEOUT). `RETRY`: aynı komut yeniden gönderilir;
+  katılımcılar iş seviyesinde idempotenttir. Compensation adımları her zaman `RETRY`'dır.
+  Geç gelen cevap, `expected_reply` artık farklı olduğu için yok sayılır.
 
 Sipariş durumu, saga durumu ve gönderilen komut (outbox) aynı DB transaction'ında yazılır.
 """
@@ -18,6 +23,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -28,6 +34,8 @@ from order_service.models import Order, SagaInstance
 
 REPLY_TOPIC = "order.saga-replies"
 UNKNOWN_REASON = "UNKNOWN"
+TIMEOUT_REASON = "SAGA_TIMEOUT"
+DEFAULT_STEP_TIMEOUT = timedelta(seconds=30)
 
 logger = logging.getLogger("order.saga")
 
@@ -37,6 +45,11 @@ class SagaState(StrEnum):
     COMPLETED = "COMPLETED"  # tüm adımlar ileri yönde tamamlandı
     COMPENSATED = "COMPENSATED"  # bir adım başarısız oldu, geri sarma tamamlandı
     FAILED = "FAILED"  # retriable adım ya da compensation başarısız: elle müdahale gerekir
+
+
+class TimeoutPolicy(StrEnum):
+    RETRY = "RETRY"  # komutu yeniden gönder (idempotent katılımcı)
+    COMPENSATE = "COMPENSATE"  # vazgeç: bu adımdan başlayarak geri sar
 
 
 @dataclass
@@ -75,12 +88,15 @@ class Step:
     compensate_local: LocalAction | None = None
     # Pivot'tan sonraki adımlar: başarısız olmamaları gerekir, geri sarılmazlar.
     retriable: bool = False
+    on_timeout: TimeoutPolicy = TimeoutPolicy.RETRY
 
     def __post_init__(self) -> None:
         if self.invoke and self.local:
             raise ValueError(f"{self.name}: bir adımda hem komut hem yerel işlem olamaz")
         if self.compensate and self.compensate_local:
             raise ValueError(f"{self.name}: compensation ya komut ya yerel işlem olmalı")
+        if self.retriable and self.on_timeout is TimeoutPolicy.COMPENSATE:
+            raise ValueError(f"{self.name}: retriable adım zaman aşımında geri sarılamaz")
 
 
 @dataclass(frozen=True)
@@ -99,8 +115,13 @@ async def _run(action: LocalAction, ctx: SagaContext) -> None:
 
 
 class SagaManager:
-    def __init__(self, definitions: Iterable[SagaDefinition]) -> None:
+    def __init__(
+        self,
+        definitions: Iterable[SagaDefinition],
+        step_timeout: timedelta = DEFAULT_STEP_TIMEOUT,
+    ) -> None:
         self.definitions = {d.name: d for d in definitions}
+        self.step_timeout = step_timeout
 
     @property
     def reply_types(self) -> set[str]:
@@ -164,6 +185,37 @@ class SagaManager:
                 saga.compensating = True
                 await self._compensate(ctx, definition, saga.step - 1)
 
+    # ----------------------------------------------------------------------- zaman aşımı
+
+    async def handle_timeout(self, session: AsyncSession, saga: SagaInstance) -> str:
+        """Cevabı gecikmiş saga için adımın politikasını uygular. Saga satırı çağıran tarafından
+        kilitlenmiş olmalıdır. Yapılan işi döner: "compensate" ya da "retry"."""
+        order = await session.get(Order, saga.order_id, with_for_update=True)
+        assert order is not None, "saga'nın siparişi yok"
+        definition = self.definitions[saga.saga_type]
+        step = definition.steps[saga.step]
+        ctx = SagaContext(session, saga, order)
+        log = {
+            "saga_id": saga.id,
+            "order_id": order.id,
+            "step": step.name,
+            "compensating": saga.compensating,
+            "expected_reply": saga.expected_reply,
+        }
+        saga.timeouts += 1
+        if not saga.compensating and step.on_timeout is TimeoutPolicy.COMPENSATE:
+            logger.warning("saga step timed out, compensating", extra=log)
+            saga.failure_reason = TIMEOUT_REASON
+            saga.compensating = True
+            # Komut belki işlendi: bu adımın compensation'ı da gönderilir.
+            await self._compensate(ctx, definition, saga.step)
+            return "compensate"
+        command = step.compensate if saga.compensating else step.invoke
+        assert command is not None, "cevap beklenen adımda komut yok"
+        logger.warning("saga step timed out, resending command", extra=log)
+        self._send(ctx, command)
+        return "retry"
+
     # ----------------------------------------------------------------------- yürütme
 
     async def _forward(self, ctx: SagaContext, definition: SagaDefinition, start: int) -> None:
@@ -198,10 +250,12 @@ class SagaManager:
             reply_to=REPLY_TOPIC,
         )
         ctx.saga.expected_reply = command.reply_type
+        ctx.saga.deadline_at = datetime.now(UTC) + self.step_timeout
 
     def _finish(self, ctx: SagaContext, state: SagaState) -> None:
         ctx.saga.state = state
         ctx.saga.expected_reply = None
+        ctx.saga.deadline_at = None
         logger.info(
             "saga finished",
             extra={"saga_id": ctx.saga.id, "state": state, "order_id": ctx.order.id},
@@ -210,6 +264,7 @@ class SagaManager:
     def _fail(self, ctx: SagaContext, message: str) -> None:
         ctx.saga.state = SagaState.FAILED
         ctx.saga.expected_reply = None
+        ctx.saga.deadline_at = None
         logger.error(
             "saga failed, manual intervention needed",
             extra={"saga_id": ctx.saga.id, "order_id": ctx.order.id, "detail": message},

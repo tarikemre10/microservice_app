@@ -12,6 +12,7 @@ TOPICS=(
   kitchen.commands
   accounting.commands
   order.saga-replies
+  dead-letters
 )
 
 for topic in "${TOPICS[@]}"; do

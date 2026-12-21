@@ -16,8 +16,13 @@ HTTP_DURATION = Histogram(
 )
 MESSAGES_PROCESSED = Counter(
     "messages_processed_total",
-    "Consumer'ın işlediği Kafka mesajları (ok / duplicate / failed)",
+    "Consumer'ın işlediği Kafka mesajları (ok / duplicate / dead_lettered / failed)",
     ["consumer", "type", "result"],
+)
+MESSAGE_RETRIES = Counter(
+    "message_retries_total",
+    "Handler yeniden denemeleri (transient: bağımlılık bekleniyor, permanent: kalıcı hata)",
+    ["consumer", "kind"],
 )
 OUTBOX_PUBLISHED = Counter(
     "outbox_published_total", "Outbox'tan Kafka'ya gönderilen mesajlar", ["topic"]

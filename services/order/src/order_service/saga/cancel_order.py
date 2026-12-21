@@ -8,6 +8,9 @@ CANCEL_PENDING durumunda kilitlidir; bu sırada restoran siparişi kabul edemez.
 | 3 | accounting | ReverseAuthorization     | –                          | retriable     |
 | 4 | kitchen    | ConfirmCancelTicket      | –                          | retriable     |
 | 5 | order      | sipariş CANCELLED        | –                          | retriable     |
+
+Zaman aşımında bütün komutlar yeniden gönderilir (varsayılan `RETRY`): iptal müşterinin
+isteğidir, sipariş CANCEL_PENDING kilidinde kalır ve katılımcı geri gelince tamamlanır.
 """
 
 from order_service import events

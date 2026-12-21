@@ -1,19 +1,29 @@
 """Create Order Saga (docs/messaging.md §3, kitap Tablo 4.1).
 
-| # | Servis     | İşlem                         | Compensation                 | Tür           |
-|---|------------|-------------------------------|------------------------------|---------------|
-| 1 | order      | sipariş APPROVAL_PENDING      | sipariş REJECTED             | compensatable |
-| 2 | consumer   | VerifyConsumer                | –                            | salt okuma    |
-| 3 | kitchen    | CreateTicket                  | RejectTicket                 | compensatable |
-| 4 | accounting | AuthorizeCard                 | –                            | pivot         |
-| 5 | kitchen    | ApproveTicket                 | –                            | retriable     |
-| 6 | order      | sipariş APPROVED              | –                            | retriable     |
+| # | Servis     | İşlem                    | Compensation          | Tür           | Aşımda   |
+|---|------------|--------------------------|-----------------------|---------------|----------|
+| 1 | order      | sipariş APPROVAL_PENDING | sipariş REJECTED      | compensatable | –        |
+| 2 | consumer   | VerifyConsumer           | –                     | salt okuma    | geri sar |
+| 3 | kitchen    | CreateTicket             | RejectTicket          | compensatable | geri sar |
+| 4 | accounting | AuthorizeCard            | ReverseAuthorization* | pivot         | geri sar |
+| 5 | kitchen    | ApproveTicket            | –                     | retriable     | tekrarla |
+| 6 | order      | sipariş APPROVED         | –                     | retriable     | –        |
 
 1. adımın ileri yönü yoktur: sipariş, saga'yı başlatan istekte zaten oluşturulur.
+
+\* Pivot'tan sonraki adımlar başarısız olmadığı için bu compensation normal akışta hiç
+çalışmaz; yalnızca AuthorizeCard'ın kendisi zaman aşımına uğrarsa gönderilir. Kart bu arada
+onaylanmış olabilir: accounting iki komutu aynı partition'dan sırayla işler, ödeme REVERSED olur.
 """
 
 from order_service import events
-from order_service.saga.framework import Command, SagaContext, SagaDefinition, Step
+from order_service.saga.framework import (
+    Command,
+    SagaContext,
+    SagaDefinition,
+    Step,
+    TimeoutPolicy,
+)
 
 CREATE_ORDER = "CREATE_ORDER"
 
@@ -65,15 +75,19 @@ create_order_saga = SagaDefinition(
         Step(
             "verifyConsumer",
             invoke=Command("consumer.commands", "VerifyConsumer", _verify_consumer),
+            on_timeout=TimeoutPolicy.COMPENSATE,
         ),
         Step(
             "createTicket",
             invoke=Command("kitchen.commands", "CreateTicket", _create_ticket),
             compensate=Command("kitchen.commands", "RejectTicket", _order_id),
+            on_timeout=TimeoutPolicy.COMPENSATE,
         ),
         Step(
             "authorizeCard",
             invoke=Command("accounting.commands", "AuthorizeCard", _authorize_card),
+            compensate=Command("accounting.commands", "ReverseAuthorization", _order_id),
+            on_timeout=TimeoutPolicy.COMPENSATE,
         ),
         Step(
             "approveTicket",

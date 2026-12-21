@@ -196,6 +196,22 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K118 | Grafana veri kaynağı ve "Food Delivery – Servisler" panosu **provisioning** ile dosyadan yüklenir; anonim görüntüleme açık (Viewer), admin şifresi `.env`'de. | Panoyu elle kurup dışa aktarmak | `make up` sonrası pano hazırdır, kod olarak versiyonlanır. |
 | K119 | **Healthcheck:** Prometheus (`/-/healthy`) ve Grafana (`/api/health`) için eklendi. Jaeger ve Kafka UI'da araç olmadığı için yok (S4). Hiçbir servis Jaeger'a `depends_on` ile bağlanmaz. | Jaeger'a bağımlılık | Gözlemlenebilirlik iş akışını durdurmamalı. Denendi: Jaeger kapalıyken tam akış (sipariş → teslim) çalıştı; exporter yalnızca uyarı logladı. |
 
+### 1.14 Aşama 12 – Dayanıklılık
+
+| # | Karar | Değerlendirilen alternatifler | Gerekçe |
+|---|---|---|---|
+| K120 | Consumer'da **geçici ↔ kalıcı hata ayrımı**. Geçici (DB/Mongo/ağ bağlantısı) hatalar artan beklemeyle (0,5 → 10 sn) süresiz denenir; kalıcı hatalar 3 denemeden sonra DLQ'ya gider. Sınıflandırma `is_transient()` ile, depolamaya göre alt sınıfta genişletilir. | Her hatayı 3 denemede DLQ'ya atmak | DB birkaç saniye kapalıyken gelen mesajlar DLQ'ya düşer, saga'lar takılırdı (kullanıcı kararı). Ölçüldü: Postgres yeniden başlarken order consumer'ı 2 geçici hata aldı, 6 siparişin 6'sı APPROVED, DLQ boş. |
+| K121 | Tek **`dead-letters`** topic'i. Orijinal bayt ve header'lar (`traceparent` dahil) korunur, `dlq.consumer/topic/partition/offset/error/failed_at` eklenir. Bozuk JSON doğrudan DLQ'ya gider. Offset ancak işlendikten ya da DLQ'ya yazıldıktan sonra commit edilir; DLQ'ya yazılamazsa yazılana kadar denenir. | Topic başına `.dlq`; DLQ'yu outbox ile yazmak | Aynı topic'i birden fazla consumer grubu okur; hangi grubun başarısız olduğu header'da. Handler'ın transaction'ı zaten geri alınmıştır, bu yüzden outbox değil producer kullanılır. "Ya işlendi ya DLQ'da": mesaj sessizce kaybolmaz. |
+| K122 | Döngü dayanıklılığı: offset commit hatası (uzun bekleme sırasında rebalance) loglanır, döngü durmaz. Çöken consumer döngüsü readiness'te (`consumers`) görünür. | – | Tekrar gelen mesajı idempotent consumer atlar. Sessizce duran bir consumer bulunması en zor arızadır; healthcheck'e bağlandı. |
+| K123 | **Saga zaman aşımı adım bazlı politikayla** (`Step.on_timeout`). Create Order'da pivot dahil önceki adımlar `COMPENSATE`: geri sarma zaman aşımına uğrayan **adımın kendisinden** başlar, neden `SAGA_TIMEOUT`. Retriable adımlar, compensation'lar ve Cancel Order `RETRY`: aynı komut yeniden gönderilir. | Hep yeniden göndermek; yalnızca işaretlemek | Müşteri pivot'tan önce sonsuza kadar beklemez. Pivot'tan sonra geri dönüş yoktur, ileri gitmek gerekir. Komutun işlenip işlenmediği bilinmediği için onun compensation'ı da gönderilir (kullanıcı kararı). |
+| K124 | `AuthorizeCard`'a **yalnızca zaman aşımında çalışan** bir compensation eklendi: `ReverseAuthorization`. | Kartı açıkta bırakmak | Accounting komutu geç işlerse kart onaylanmış kalırdı. İki komut aynı anahtarla aynı partition'a gider; accounting önce yetkilendirir sonra iade eder. Ölçüldü: ödeme REVERSED, ticket CREATE_REJECTED, sipariş REJECTED (SAGA_TIMEOUT). Normal akışta hiç çalışmaz (sonraki adımlar retriable). |
+| K125 | Zaman aşımı **`deadline_at` sütunu + bekçi** ile (`SagaTimeoutWatcher`, 5 sn'de bir, `FOR UPDATE SKIP LOCKED`). Süre env ile ayarlanır (`SAGA_STEP_TIMEOUT_SECONDS`, varsayılan 30). Her zaman aşımı Jaeger'da kendi trace'ini başlatır; `saga_timeouts_total` metriği. | Kafka'ya gecikmeli mesaj; bellek içi zamanlayıcı | Süre DB'de olduğu için servis yeniden başlasa da kaybolmaz. Birden fazla Order kopyasında her saga'yı tek kopya işler; cevap işlenirken (`handle_reply` kilidi) atlanır. Testle doğrulandı. |
+| K126 | Gateway **rate limit**: IP başına genel 50/sn (burst 100), login için dakikada 10 (burst 10). Middleware'ler `infra/traefik/dynamic.yml`'de (file provider), login ayrı ve öncelikli bir router. | Servislerde limit | Tek noktada, servislere yük binmeden. Login limiti brute-force'u yavaşlatır (3.5'teki öneri). Ölçüldü: 15 hızlı girişte 10'u 200, 5'i 429 + `Retry-After`. Normal API isteklerinde 429 yok. |
+| K127 | Gateway **retry (4 deneme) + kısa bağlantı süresi (1 sn) + aktif health check** (`/health/live`, 2 sn). | Yalnızca retry | Yalnızca retry ile kapanan kopyaya giden istekler 15–30 sn askıda kaldı (S25). Health check'te `/health/ready` değil `/health/live` kullanılır: Kafka/DB kısa süre kapalıyken bütün kopyalar havuzdan çıkıp API tamamen 503 olmasın. |
+| K128 | Docker provider **yalnızca bu compose projesini** görür (`constraints=Label(com.docker.compose.project, fooddelivery)`). | – | Makinedeki başka projelerin container'ları Traefik'e karışıyordu (S26). |
+| K129 | **Seed API üzerinden** (`make seed`, `scripts/seed.py`): 3 restoran (menüleriyle), 2 müşteri, 2 kurye; ortak demo şifresi. Kayıtlı e-posta ve restoranı olan sahip atlanır; 429 alırsa `Retry-After` kadar bekler. | Doğrudan SQL | Event'ler kopyalara (Consumer, Order, Kitchen, Delivery) normal yoldan ulaşır (kullanıcı kararı). Ölçüldü: 1,7 sn; ikinci çalıştırma hiçbir şey eklemedi. |
+| K130 | **Ölçekleme** için kod değişikliği gerekmedi: servislerin host portu yok. Kopyalar arasındaki güvenlik kilitlerle sağlanıyor: outbox lideri (advisory lock), timeout bekçisi (SKIP LOCKED), kurye ataması (advisory lock), consumer group (partition paylaşımı). | – | `--scale order=2 --scale kitchen=2` ile doğrulandı: Traefik 2 server, Prometheus 2'şer hedef, partition'lar iki kopyaya dağıldı. Sipariş akarken bir order kopyası durduruldu: 3 koşuda 36 siparişin 36'sı APPROVED, kullanıcıya hiç hata dönmedi. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -225,11 +241,16 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S21 | 11 | HTTP metriklerinde route etiketi hep `unmatched` çıktı. FastAPI 0.168, `include_router` ile eklenen route'ları iç içe tutuyor; `scope["route"].path` öneksiz (`/items/{id}`) geliyor. | Route şablonu OpenTelemetry'nin kendi çözücüsüyle bulunur. Metrik etiketi ile span adı aynı olur (`/api/orders/{order_id}`). Testle doğrulandı. |
 | S22 | 11 | SQLAlchemy enstrümantasyonu `create_async_engine`'i sarmalıyor, ama chassis bu fonksiyonu modül yüklenirken adıyla içe aktardığı için sarmalama etkisiz kalacaktı. | Engine, oluşturulduktan sonra açıkça enstrümante edilir (`instrument_engine`). |
 | S23 | 11 | Jaeger trace'leri bellekte tutuyor; Jaeger yeniden başlayınca eski trace'ler kayboldu. Elle denemede yine önceki koşunun boşta kalan kuryesi teslimatı aldı (S17 ile aynı). | Demo için yeterli. Kalıcı depolama (Badger/Elasticsearch) iyileştirme önerisi. Deneme betiği kurye listesini her koşudan önce auth DB'den yeniler. |
+| S24 | 12 | Accounting kapalıyken verilen sipariş 30 sn'de reddedilmedi, beklemede kaldı. | Doğru davranış: `AuthorizeCard` zaman aşımında geri sarma `ReverseAuthorization` ile başlar, bu da accounting'i bekler (30 sn'de bir yeniden gönderilir). Kart iadesi kesinleşmeden sipariş "Reddedildi" gösterilmez. Uzak compensation'ı olmayan adımda (consumer kapalı) sipariş 31,5 sn'de REJECTED oldu. |
+| S25 | 12 | Sipariş akarken bir order kopyası durdurulunca bazı istekler 15 sn askıda kaldı, biri 504 döndü. Kopya kapanınca IP'si ağdan kalkıyor: bağlantı reddedilmiyor, cevapsız kalıyor. Traefik varsayılan 30 sn bağlantı süresi doluncaya kadar bekliyor, retry hiç devreye girmiyordu. | Bağlantı süresi 1 sn, retry 4 deneme ve 2 sn aralıklı aktif health check (K127). 3 koşuda 0 hata. |
+| S26 | 12 | Traefik loglarında başka bir projenin router'ları için hata (`https-redirect@docker does not exist`) çıkıyordu: Docker provider makinedeki bütün container'ları görüyordu. | Provider'a compose proje adı kısıtı eklendi (K128). |
+| S27 | 12 | Postgres yeniden başlarken `GET /api/orders/{id}` birkaç kez 500 döndü. | Mesaj tarafı doğru çalıştı (geçici hata → bekleme, sipariş tamamlandı). HTTP tarafında DB yokken 500 yerine 503 + `Retry-After` dönmek iyileştirme önerisi. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
 - Outbox sırası satır id'sine göredir. İki ayrı transaction **aynı aggregate** için eşzamanlı yazarsa commit sırası ile id sırası farklı olabilir. Pratikte aggregate satırı güncellenirken kilitlendiği için bu durum oluşmaz; raporda sınır olarak belirtilecek.
-- Handler 3 denemede de başarısız olursa mesaj şimdilik sadece loglanıp atlanıyor (DLQ Aşama 12'de).
+- DLQ'daki mesajları yeniden işleme elle yapılır; bunun için bir araç yok.
+- Seed betiği, Order'ın restoran kopyasının güncellendiğini beklemez (Order'da kopya için okuma ucu yok). Seed'den hemen sonra (<1 sn) verilen sipariş 404 alabilir (K80).
 
 ---
 
@@ -263,12 +284,13 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Delivery (Aşama 9): teslimat durum makinesi, kurye atama akışı (iki tetikleyici) ve advisory lock gerekçesi (K100–K101, S16) için bir sequence diyagramı. Kaynak: `services/delivery/src/delivery_service/`.
 - Order History / CQRS (Aşama 10): okuma modeli dokümanının yapısı (alanlar, sıra numaraları, `applied`, timeline), event → alan eşleme tablosu (`status.py`), idempotent atomik güncelleme (K105) ve replay akışı (K107) için birer diyagram. Kaynak: `services/order_history/`.
 - Gözlemlenebilirlik (Aşama 11): bir siparişin Jaeger'daki trace'inin ekran görüntüsü (traefik → auth → order → saga turları → order-history), trace bağlamının outbox → Kafka header → consumer yolculuğu için bir sequence diyagramı (K111–K112), Grafana panosunun ekran görüntüsü. Kaynak: `libs/common/src/fd_common/tracing.py`, `metrics.py`, `docs/messaging.md` §8.
+- Dayanıklılık (Aşama 12): consumer'ın hata akışı (geçici → bekle, kalıcı → DLQ) için bir aktivite diyagramı; saga zaman aşımı için sequence diyagramı (accounting kapalı → ReverseAuthorization bekler → accounting gelir → AUTHORIZED → REVERSED → REJECTED); `Step.on_timeout` tablosu (`docs/messaging.md` §3). Kaynak: `fd_common/messaging/consumer.py`, `order_service/saga/timeouts.py`.
 - Kimlik (Aşama 4): `User` modeli, JWT içeriği (`sub`, `role`, `exp`), `fd_common.security` (`get_current_user`, `require_roles`). Kaynak: `services/auth/`, `libs/common/src/fd_common/security.py`.
 
 ### 3.4 Mimari tasarım
 - Kaynak: `docs/services.md`: servis listesi, sahip olunan veri, API'ler, işbirlikleri, altyapı bileşenleri.
 - Diyagramlar: bileşen diyagramı (servisler + Kafka + DB'ler + gateway), deployment diyagramı (Docker Compose, network, portlar).
-- **Kullanılan desenler tablosu** (kitap sayfalarıyla): Microservice architecture, Decompose by business capability, API gateway, Access token, Server-side discovery / 3rd party registration, Messaging, Transactional outbox + polling publisher, Idempotent consumer, Saga (orkestrasyon), Semantic lock, CQRS, Database per service, Microservice chassis, Externalized configuration, Health check API, Log aggregation (JSON log), Distributed tracing, Application metrics, Deploy a service as a container.
+- **Kullanılan desenler tablosu** (kitap sayfalarıyla): Microservice architecture, Decompose by business capability, API gateway, Access token, Server-side discovery / 3rd party registration, Messaging, Transactional outbox + polling publisher, Idempotent consumer, Saga (orkestrasyon), Semantic lock, CQRS, Database per service, Microservice chassis, Externalized configuration, Health check API, Log aggregation (JSON log), Distributed tracing, Application metrics, Dead letter channel, Retry / Rate limiting (gateway), Deploy a service as a container.
 - **Cache-aside (Redis):** okuma ve geçersiz kılma akışı (K74–K75), Redis düşükken davranış. Bir sequence diyagramı eklenebilir.
 - **Güvenlik akışı (Access token deseni, s. 354):** istemci → Traefik → ForwardAuth (`/api/auth/verify`) → token geçerliyse `X-User-Id`/`X-User-Role` eklenir → servis rolü kontrol eder. Bunun için bir sequence diyagramı çizilecek; "yumuşak" doğrulama ve header sahteciliğine karşı koruma (K59) anlatılacak.
 - **Teknoloji seçimleri ve gerekçeleri:** Bölüm 1'deki K tablosu özetlenecek.
@@ -285,6 +307,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Veri kopyaları (replica): Order menüyü kendisi tuttuğu için Restaurant'a bağımlı değil, ama yeni restoran ya da menü değişikliği kısa bir süre gecikmeli görünür (K80).
 - Polling publisher gecikmesi: saga süresinin çoğu outbox'un 0,5 sn'lik okuma aralığından gelir (~1,9 sn/sipariş). Aralığı kısaltmak DB yükünü artırır; CDC (Debezium) bu gecikmeyi kaldırır.
 - Tek atama kilidi (K101): doğruluk için tüm atamalar sıraya girer. Binlerce kuryede darboğaz olur; bölge (zone) bazlı kilit ya da atamayı tek bir işçiye vermek gerekir.
+- Saga zaman aşımı süresi (30 sn): kısa tutulursa yavaş ama sağlam bir katılımcının işi boşuna geri sarılır (sonra iade edilir); uzun tutulursa müşteri daha uzun bekler. Kart onaylanıp hemen iade edilebilir, bu da gerçek dünyada müşterinin hesabında geçici bir provizyon demektir.
+- Geçici hatada süresiz bekleme: mesaj kaybolmaz ama o partition'daki sonraki mesajlar da bekler (sıra korunur). Kalıcı hatayı geçici sanmak partition'ı kilitler; sınıflandırma bu yüzden dar tutuldu.
 - İzleme maliyeti: her istek ve mesaj span üretir (%100 örnekleme). Demo hacminde ihmal edilebilir; yüksek trafikte oranla ya da kuyruk tabanlı (tail-based) örnekleme gerekir. Uzun yaşayan sipariş trace'i (dakikalar süren teslimat) tek trace'te değil, istek başına ayrı trace'lerde görünür.
 - CQRS: okuma modeli birkaç yüz ms geriden gelir (S19); yazma tarafının (Order) cevabı ile müşterinin listesi bir an farklı olabilir. Karşılığında liste tek sorguyla, servisler arası join olmadan döner ve Order/Kitchen/Delivery kapalıyken bile okunabilir.
 
@@ -301,11 +325,13 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Refresh token ve token iptali (logout/blacklist); HS256 yerine RS256 + JWKS (servisler public key ile doğrulayabilir)
 - Restoran bilgisi güncelleme (`RestaurantUpdated`) ve restoranı kapatma/açma
 - Cache geçersiz kılmanın event'le yapılması (restaurant.events'i dinleyen bir invalidator); çok bölgeli kurulumda gerekli
-- Login için brute-force koruması (hesap kilitleme; rate limit Aşama 12'de gateway'de)
+- Login için hesap bazlı kilitleme (IP bazlı rate limit gateway'de var); dağıtık rate limit (birden fazla Traefik kopyasında ortak sayaç, Redis)
 - Python 3.14'e geçiş, Alembic loglarının da JSON olması
 - Idempotency-Key ile gelen tekrarlanan istekte gövdenin de aynı olduğunun kontrolü (gövde hash'i; farklıysa 422) ve anahtarların belirli süre sonra silinmesi
 - Gerçek ödeme altyapısında kart numarası yerine ödeme sağlayıcısının token'ı (tokenization)
 - Konuma göre kurye ataması (en yakın kurye) ve bölge bazlı atama kilidi
+- DLQ için yeniden işleme aracı (seçilen mesajları asıl topic'e geri yazma) ve DLQ'ya düşünce alarm
+- Circuit breaker (Traefik `circuitBreaker` middleware) ve DB yokken 503 + `Retry-After`
 - Order History için Mongo replica set (yüksek erişilebilirlik) ve replay'in servisi durdurmadan yapılması (yeni koleksiyona kurup adını değiştirme); Kafka'da event'lerin süresiz saklanması (compaction ya da arşiv)
 
 ### 3.6 Video için gösterilecekler
@@ -314,5 +340,10 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Kart reddi → compensation.
 - İptal ve geç kalmış iptal (semantic lock).
 - Bir servisi durdurup sipariş vermek → servis geri gelince saga'nın tamamlanması.
+- Saga zaman aşımı: consumer servisini durdur → sipariş ~30 sn'de "Reddedildi (SAGA_TIMEOUT)"; accounting'i durdur → sipariş bekler, accounting gelince ödeme önce onaylanıp sonra iade edilir.
+- `make dlq`: bozuk bir mesajın DLQ'da nedeniyle görünmesi, servisin çalışmaya devam etmesi.
+- `--scale order=2`: Traefik'te iki server, sipariş akarken bir kopyayı durdurmak → hata yok.
+- Login'e hızlı istek → 429.
+- `make seed` ile hazır demo verisi.
 - Jaeger'da bir siparişin tüm servislerdeki izi (tek trace, gateway'den order-history'ye); loglarda aynı `request_id` ve `trace_id`.
 - Grafana panosu: siparişler verilirken istek/sn, p95 gecikme ve Kafka mesaj grafiklerinin hareketi; Prometheus Targets sayfası.

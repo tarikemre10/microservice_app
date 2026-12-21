@@ -4,9 +4,12 @@ name: fooddelivery
 # Servisler Traefik'e yalnızca Docker label'larıyla kayıt olur (Docker provider = service discovery).
 
 # Tüm Python servislerinin ortak ayarları (chassis). Servis bloğu bunu `<<: *service` ile alır.
-# Gateway güvenliği: her servis router'ı `traefik.http.routers.<ad>.middlewares=fd-auth@docker`
-# label'ını taşır. fd-auth (auth servisinde tanımlı ForwardAuth) token'ı doğrular ve
-# X-User-Id / X-User-Role header'larını isteğe yazar; istemcinin gönderdiğini siler.
+# Gateway: her servis router'ı şu middleware zincirini taşır:
+#   fd-ratelimit@file, fd-retry@file (infra/traefik/dynamic.yml), fd-auth@docker.
+# Her servisin load balancer'ı 2 sn'de bir /health/live'ı yoklar: kapanan kopya havuzdan
+# hemen çıkar (aktif health check; Docker'ın kendi kontrolü 10 sn aralıklı).
+# fd-auth (auth servisinde tanımlı ForwardAuth) token'ı doğrular ve X-User-Id / X-User-Role
+# header'larını isteğe yazar; istemcinin gönderdiğini siler.
 x-service: &service
   restart: unless-stopped
   networks: [fooddelivery]
@@ -50,8 +53,17 @@ services:
       - traefik.enable=true
       - traefik.http.routers.auth.rule=PathPrefix(`/api/auth`)
       - traefik.http.routers.auth.entrypoints=http
-      - traefik.http.routers.auth.middlewares=fd-auth@docker
+      - traefik.http.routers.auth.middlewares=fd-ratelimit@file,fd-retry@file,fd-auth@docker
       - traefik.http.services.auth.loadbalancer.server.port=8000
+      - traefik.http.services.auth.loadbalancer.healthcheck.path=/api/auth/health/live
+      - traefik.http.services.auth.loadbalancer.healthcheck.interval=2s
+      - traefik.http.services.auth.loadbalancer.healthcheck.timeout=1s
+      # Giriş isteği için ayrı, daha sıkı sınırlı router (Aşama 12).
+      - traefik.http.routers.auth-login.rule=Path(`/api/auth/login`)
+      - traefik.http.routers.auth-login.entrypoints=http
+      - traefik.http.routers.auth-login.priority=100
+      - traefik.http.routers.auth-login.service=auth
+      - traefik.http.routers.auth-login.middlewares=fd-login-ratelimit@file,fd-retry@file,fd-auth@docker
       # ForwardAuth middleware'i: tüm servis router'ları bunu kullanır (Access token deseni).
       - traefik.http.middlewares.fd-auth.forwardauth.address=http://auth:8000/api/auth/verify
       - traefik.http.middlewares.fd-auth.forwardauth.authResponseHeaders=X-User-Id,X-User-Role
@@ -74,8 +86,11 @@ services:
       - traefik.enable=true
       - traefik.http.routers.consumer.rule=PathPrefix(`/api/consumers`)
       - traefik.http.routers.consumer.entrypoints=http
-      - traefik.http.routers.consumer.middlewares=fd-auth@docker
+      - traefik.http.routers.consumer.middlewares=fd-ratelimit@file,fd-retry@file,fd-auth@docker
       - traefik.http.services.consumer.loadbalancer.server.port=8000
+      - traefik.http.services.consumer.loadbalancer.healthcheck.path=/api/consumers/health/live
+      - traefik.http.services.consumer.loadbalancer.healthcheck.interval=2s
+      - traefik.http.services.consumer.loadbalancer.healthcheck.timeout=1s
 
   restaurant:
     <<: *service
@@ -103,8 +118,11 @@ services:
       - traefik.enable=true
       - traefik.http.routers.restaurant.rule=PathPrefix(`/api/restaurants`)
       - traefik.http.routers.restaurant.entrypoints=http
-      - traefik.http.routers.restaurant.middlewares=fd-auth@docker
+      - traefik.http.routers.restaurant.middlewares=fd-ratelimit@file,fd-retry@file,fd-auth@docker
       - traefik.http.services.restaurant.loadbalancer.server.port=8000
+      - traefik.http.services.restaurant.loadbalancer.healthcheck.path=/api/restaurants/health/live
+      - traefik.http.services.restaurant.loadbalancer.healthcheck.interval=2s
+      - traefik.http.services.restaurant.loadbalancer.healthcheck.timeout=1s
 
   order:
     <<: *service
@@ -124,8 +142,11 @@ services:
       - traefik.enable=true
       - traefik.http.routers.order.rule=PathPrefix(`/api/orders`)
       - traefik.http.routers.order.entrypoints=http
-      - traefik.http.routers.order.middlewares=fd-auth@docker
+      - traefik.http.routers.order.middlewares=fd-ratelimit@file,fd-retry@file,fd-auth@docker
       - traefik.http.services.order.loadbalancer.server.port=8000
+      - traefik.http.services.order.loadbalancer.healthcheck.path=/api/orders/health/live
+      - traefik.http.services.order.loadbalancer.healthcheck.interval=2s
+      - traefik.http.services.order.loadbalancer.healthcheck.timeout=1s
 
   kitchen:
     <<: *service
@@ -145,8 +166,11 @@ services:
       - traefik.enable=true
       - traefik.http.routers.kitchen.rule=PathPrefix(`/api/kitchen`)
       - traefik.http.routers.kitchen.entrypoints=http
-      - traefik.http.routers.kitchen.middlewares=fd-auth@docker
+      - traefik.http.routers.kitchen.middlewares=fd-ratelimit@file,fd-retry@file,fd-auth@docker
       - traefik.http.services.kitchen.loadbalancer.server.port=8000
+      - traefik.http.services.kitchen.loadbalancer.healthcheck.path=/api/kitchen/health/live
+      - traefik.http.services.kitchen.loadbalancer.healthcheck.interval=2s
+      - traefik.http.services.kitchen.loadbalancer.healthcheck.timeout=1s
 
   accounting:
     <<: *service
@@ -166,8 +190,11 @@ services:
       - traefik.enable=true
       - traefik.http.routers.accounting.rule=PathPrefix(`/api/accounting`)
       - traefik.http.routers.accounting.entrypoints=http
-      - traefik.http.routers.accounting.middlewares=fd-auth@docker
+      - traefik.http.routers.accounting.middlewares=fd-ratelimit@file,fd-retry@file,fd-auth@docker
       - traefik.http.services.accounting.loadbalancer.server.port=8000
+      - traefik.http.services.accounting.loadbalancer.healthcheck.path=/api/accounting/health/live
+      - traefik.http.services.accounting.loadbalancer.healthcheck.interval=2s
+      - traefik.http.services.accounting.loadbalancer.healthcheck.timeout=1s
 
   delivery:
     <<: *service
@@ -187,8 +214,11 @@ services:
       - traefik.enable=true
       - traefik.http.routers.delivery.rule=PathPrefix(`/api/delivery`)
       - traefik.http.routers.delivery.entrypoints=http
-      - traefik.http.routers.delivery.middlewares=fd-auth@docker
+      - traefik.http.routers.delivery.middlewares=fd-ratelimit@file,fd-retry@file,fd-auth@docker
       - traefik.http.services.delivery.loadbalancer.server.port=8000
+      - traefik.http.services.delivery.loadbalancer.healthcheck.path=/api/delivery/health/live
+      - traefik.http.services.delivery.loadbalancer.healthcheck.interval=2s
+      - traefik.http.services.delivery.loadbalancer.healthcheck.timeout=1s
 
   # CQRS okuma modeli: Postgres'i yok, MongoDB kullanır (Alembic de yok).
   order-history:
@@ -214,8 +244,11 @@ services:
       - traefik.enable=true
       - traefik.http.routers.order-history.rule=PathPrefix(`/api/order-history`)
       - traefik.http.routers.order-history.entrypoints=http
-      - traefik.http.routers.order-history.middlewares=fd-auth@docker
+      - traefik.http.routers.order-history.middlewares=fd-ratelimit@file,fd-retry@file,fd-auth@docker
       - traefik.http.services.order-history.loadbalancer.server.port=8000
+      - traefik.http.services.order-history.loadbalancer.healthcheck.path=/api/order-history/health/live
+      - traefik.http.services.order-history.loadbalancer.healthcheck.interval=2s
+      - traefik.http.services.order-history.loadbalancer.healthcheck.timeout=1s
 
   # -------------------------------------------------------------- altyapı
 
@@ -227,6 +260,13 @@ services:
       - --providers.docker
       - --providers.docker.exposedbydefault=false
       - --providers.docker.network=fooddelivery
+      # Yalnızca bu compose projesinin container'ları (makinedeki başka projeler karışmasın).
+      - --providers.docker.constraints=Label(`com.docker.compose.project`,`fooddelivery`)
+      # İç ağda bağlantı ms'ler sürer. Kapanan bir kopyanın IP'si cevapsız kalırsa 30 sn
+      # (varsayılan) beklemek yerine 1 sn'de vazgeçilir; retry middleware diğer kopyaya gider.
+      - --serversTransport.forwardingTimeouts.dialTimeout=1s
+      # Rate limit ve retry middleware'leri (infra/traefik/dynamic.yml).
+      - --providers.file.filename=/etc/traefik/dynamic.yml
       - --entrypoints.http.address=:80
       - --api.dashboard=true
       - --api.insecure=true
@@ -244,6 +284,7 @@ services:
       - "${TRAEFIK_DASHBOARD_PORT:-8095}:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infra/traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--ping"]
       interval: 10s

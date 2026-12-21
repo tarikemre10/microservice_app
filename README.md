@@ -12,7 +12,23 @@ make topics  # Kafka topic'leri
 make down    # durdur
 make clean   # verilerle birlikte sil
 make rebuild-order-history  # sipariş geçmişini Kafka event'lerinden baştan kur (CQRS replay)
+make seed    # demo verisi (aşağıdaki hesaplar); tekrar çalıştırılabilir
+make dlq     # dead letter topic'teki mesajlar
+make consumer-groups  # hangi kopya hangi partition'ı okuyor
 ```
+
+## Demo hesapları (`make seed`)
+Tüm hesapların şifresi: `Demo1234!`
+
+| Rol | E-posta | Not |
+|---|---|---|
+| Restoran | kebap@example.com | Davutpaşa Kebap Evi |
+| Restoran | pide@example.com | Yıldız Pide Salonu (minimum sipariş 150 TL) |
+| Restoran | evyemekleri@example.com | Boğaz Ev Yemekleri |
+| Müşteri | ayse@example.com, mehmet@example.com | |
+| Kurye | ali.kurye@example.com, zeynep.kurye@example.com | müsait |
+
+Kart numarası `...0002` ile biterse ödeme reddedilir (compensation senaryosu).
 
 ## Adresler
 
@@ -37,9 +53,17 @@ make rebuild-order-history  # sipariş geçmişini Kafka event'lerinden baştan 
 - **Metrikler:** Grafana ana sayfasındaki "Food Delivery – Servisler" panosu. Grafana admin şifresi `.env`'deki `GRAFANA_ADMIN_PASSWORD`.
 - Ayrıntı: [docs/messaging.md §8](docs/messaging.md).
 
+## Ölçekleme
+```bash
+docker compose up -d --scale order=2 --scale kitchen=2 --wait
+make consumer-groups   # partition'lar kopyalar arasında paylaşılır
+```
+Traefik panelinde (Services → order) iki server görünür. Prometheus her kopyayı ayrı hedef olarak kazır. Bir kopya durdurulursa (`docker stop fooddelivery-order-2`) gateway'in retry ve health check'i istekleri diğer kopyaya yönlendirir. Outbox yayını, saga zaman aşımı bekçisi ve kurye ataması kopyalar arasında kilitlerle korunur. Tek kopyaya dönmek için `--scale order=1 --scale kitchen=1` verin.
+
 ## Klasörler
 - `services/` – mikroservisler
 - `libs/` – ortak chassis kütüphanesi
 - `frontend/` – React arayüz
-- `infra/` – altyapı init script'leri
+- `infra/` – altyapı ayarları (Kafka topic'leri, DB init, Traefik middleware'leri, Prometheus, Grafana)
+- `scripts/` – demo verisi (`seed.py`)
 - `docs/` – analiz dokümanları

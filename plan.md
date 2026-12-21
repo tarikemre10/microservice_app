@@ -54,7 +54,7 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 
 ### Faz 3 – Kesişen konular
 - [x] **11. Gözlemlenebilirlik:** OpenTelemetry ile HTTP ve Kafka üzerinden uçtan uca izleme (Jaeger), loglarda trace id, Prometheus + Grafana metrikleri, compose healthcheck'leri.
-- [ ] **12. Dayanıklılık:** Traefik rate limit/retry, consumer retry + dead letter topic, saga zaman aşımı. Servisin `--scale` ile çoğaltılması ve demo için seed verisi.
+- [x] **12. Dayanıklılık:** Traefik rate limit/retry, consumer retry + dead letter topic, saga zaman aşımı. Servisin `--scale` ile çoğaltılması ve demo için seed verisi.
 
 ### Faz 4 – Arayüz
 - [ ] **13. Frontend temel + müşteri ekranları:** Template'in sadeleştirilmesi, login, rol bazlı yönlendirme. Restoran/menü, sepet, sipariş verme ve sipariş geçmişi ekranları.

@@ -1,6 +1,8 @@
 """Create Order ve Cancel Order sagaları (gerçek Postgres; katılımcı cevapları elle üretilir)."""
 
+import asyncio
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -14,7 +16,9 @@ from order_service.api import router
 from order_service.config import Settings
 from order_service.handlers import consumer
 from order_service.models import Base, SagaInstance
-from sqlalchemy import select
+from order_service.saga import saga_manager
+from order_service.saga.timeouts import SagaTimeoutWatcher
+from sqlalchemy import func, select, update
 
 pytestmark = requires_postgres
 BASE = "/api/orders"
@@ -294,3 +298,126 @@ async def test_cancel_requires_owner(ctx) -> None:
     assert (await client.post(url)).status_code == 401
     assert (await client.post(url, headers=as_user("c-2", "customer"))).status_code == 404
     assert (await order(client, order_id))["state"] == "APPROVED"
+
+
+# --------------------------------------------------------------------------- zaman aşımı (Aşama 12)
+
+
+async def expire(db: Database) -> None:
+    """Bekleyen cevabın süresini geçmiş gibi yapar."""
+    async with db.session_factory() as session, session.begin():
+        await session.execute(
+            update(SagaInstance)
+            .where(SagaInstance.deadline_at.is_not(None))
+            .values(deadline_at=func.now() - timedelta(seconds=1))
+        )
+
+
+def watcher(db: Database) -> SagaTimeoutWatcher:
+    return SagaTimeoutWatcher(db, saga_manager)
+
+
+async def test_command_sets_a_deadline_and_nothing_happens_before_it(ctx) -> None:
+    client, db = ctx
+    await place_order(client)
+    [saga] = await sagas(db)
+    assert saga.deadline_at is not None
+    assert await watcher(db).check_once() == 0
+    assert await command_types(db) == ["VerifyConsumer"]
+
+
+async def test_verify_consumer_timeout_rejects_order(ctx) -> None:
+    client, db = ctx
+    order_id = await place_order(client)
+    await expire(db)
+    assert await watcher(db).check_once() == 1
+    body = await order(client, order_id)
+    assert (body["state"], body["rejection_reason"]) == ("REJECTED", "SAGA_TIMEOUT")
+    [saga] = await sagas(db)
+    assert (saga.state, saga.deadline_at, saga.timeouts) == ("COMPENSATED", None, 1)
+
+
+async def test_create_ticket_timeout_compensates_from_the_timed_out_step(ctx) -> None:
+    client, db = ctx
+    order_id = await place_order(client)
+    await answer(db, "VerifyConsumer")
+    await expire(db)
+    await watcher(db).check_once()
+    # CreateTicket belki işlendi: onun compensation'ı (RejectTicket) da gönderilir.
+    assert await command_types(db) == ["VerifyConsumer", "CreateTicket", "RejectTicket"]
+    await answer(db, "RejectTicket")
+    body = await order(client, order_id)
+    assert (body["state"], body["rejection_reason"]) == ("REJECTED", "SAGA_TIMEOUT")
+
+
+async def test_authorize_card_timeout_reverses_authorization_then_rejects_ticket(ctx) -> None:
+    client, db = ctx
+    order_id = await place_order(client)
+    await answer(db, "VerifyConsumer")
+    await answer(db, "CreateTicket", payload={"ticketId": order_id})
+    await expire(db)
+    await watcher(db).check_once()
+    reverse = await answer(db, "ReverseAuthorization")
+    assert reverse.payload == {"orderId": order_id}
+    await answer(db, "RejectTicket")
+    assert (await order(client, order_id))["state"] == "REJECTED"
+    assert await event_types(db) == ["OrderCreated", "OrderRejected"]
+
+
+async def test_retriable_step_timeout_resends_the_command(ctx) -> None:
+    client, db = ctx
+    order_id = await place_order(client)
+    await answer(db, "VerifyConsumer")
+    await answer(db, "CreateTicket", payload={"ticketId": order_id})
+    await answer(db, "AuthorizeCard")
+    await expire(db)
+    await watcher(db).check_once()
+    assert (await command_types(db))[-2:] == ["ApproveTicket", "ApproveTicket"]
+    assert (await sagas(db))[0].timeouts == 1
+    await answer(db, "ApproveTicket")
+    assert (await order(client, order_id))["state"] == "APPROVED"
+
+
+async def test_compensation_timeout_resends_the_compensation(ctx) -> None:
+    client, db = ctx
+    order_id = await place_order(client, card="4000000000000002")
+    await answer(db, "VerifyConsumer")
+    await answer(db, "CreateTicket", payload={"ticketId": order_id})
+    await answer(db, "AuthorizeCard", FAIL, reason("CARD_DECLINED"))
+    await expire(db)
+    await watcher(db).check_once()
+    assert (await command_types(db))[-2:] == ["RejectTicket", "RejectTicket"]
+    await answer(db, "RejectTicket")
+    body = await order(client, order_id)
+    # Asıl neden korunur: zaman aşımı geri sarma sırasında oldu, neden kart reddi.
+    assert (body["state"], body["rejection_reason"]) == ("REJECTED", "CARD_DECLINED")
+
+
+async def test_late_reply_after_timeout_is_ignored(ctx) -> None:
+    client, db = ctx
+    order_id = await place_order(client)
+    await answer(db, "VerifyConsumer")
+    create = (await messages(db, "command"))[-1]
+    await expire(db)
+    await watcher(db).check_once()
+    late = Envelope(
+        type="CreateTicketReply",
+        kind=MessageKind.REPLY,
+        source="kitchen",
+        saga_id=create.saga_id,
+        outcome=OK,
+    )
+    await consumer.handle(late)
+    [saga] = await sagas(db)
+    assert (saga.compensating, saga.expected_reply) == (True, "RejectTicketReply")
+    assert (await order(client, order_id))["state"] == "APPROVAL_PENDING"
+
+
+async def test_two_watchers_do_not_handle_the_same_saga_twice(ctx) -> None:
+    client, db = ctx
+    await place_order(client)
+    await answer(db, "VerifyConsumer")
+    await expire(db)
+    handled = await asyncio.gather(watcher(db).check_once(), watcher(db).check_once())
+    assert sorted(handled) == [0, 1]
+    assert (await command_types(db)).count("RejectTicket") == 1

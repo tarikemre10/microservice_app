@@ -15,7 +15,7 @@ from typing import Any
 
 from fd_common.messaging import BaseMessageConsumer, Envelope
 from pymongo.asynchronous.collection import AsyncCollection
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import ConnectionFailure, DuplicateKeyError
 
 from order_history_service.status import EVENT_STAGES
 
@@ -79,6 +79,11 @@ class ProjectionConsumer(BaseMessageConsumer):
 
     def attach(self, orders: AsyncCollection) -> None:
         self.orders = orders
+
+    def is_transient(self, exc: BaseException) -> bool:
+        # Mongo'ya ulaşılamıyor (AutoReconnect, ServerSelectionTimeout, NetworkTimeout):
+        # mesaj kaybolmasın, Mongo gelene kadar beklenir.
+        return isinstance(exc, ConnectionFailure) or super().is_transient(exc)
 
     async def _process(self, envelope: Envelope, handler: Any) -> bool:
         assert self.orders is not None, "consumer'a koleksiyon bağlanmadan handle() çağrıldı"

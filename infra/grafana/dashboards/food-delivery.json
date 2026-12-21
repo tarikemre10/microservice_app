@@ -498,6 +498,70 @@
         }
       ],
       "id": 11
+    },
+    {
+      "type": "timeseries",
+      "title": "Dayanıklılık: saga zaman aşımı, DLQ, yeniden deneme",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Saga adım zaman aşımları (geri sar / yeniden gönder), dead letter topic'e düşen mesajlar, consumer yeniden denemeleri",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (saga, step, action) (increase(saga_timeouts_total[5m]))",
+          "legendFormat": "timeout {{saga}} {{step}} → {{action}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (consumer) (increase(messages_processed_total{result=\"dead_lettered\"}[5m]))",
+          "legendFormat": "DLQ {{consumer}}"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (consumer, kind) (increase(message_retries_total[5m]))",
+          "legendFormat": "retry {{consumer}} {{kind}}"
+        }
+      ],
+      "id": 12
     }
   ],
   "annotations": {

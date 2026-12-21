@@ -51,7 +51,7 @@ Servisler birbirine **senkron HTTP çağrısı yapmaz**. Tüm işbirliği Kafka 
 
 | Bileşen | Görev |
 |---|---|
-| Traefik | API gateway: yönlendirme, ForwardAuth, rate limit, CORS; Docker üzerinden servis keşfi |
+| Traefik | API gateway: yönlendirme, ForwardAuth, rate limit (genel + login), retry, aktif health check ile yük dengeleme; Docker üzerinden servis keşfi |
 | Kafka (KRaft) + Kafka UI | Event ve komut mesajlaşması, mesaj akışının izlenmesi |
 | PostgreSQL | Servis başına ayrı veritabanı |
 | MongoDB | Order History okuma modeli |

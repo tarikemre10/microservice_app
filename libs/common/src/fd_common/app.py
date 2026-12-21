@@ -18,6 +18,17 @@ from fd_common.tracing import instrument_engine, setup_tracing, shutdown_tracing
 Hook = Callable[[FastAPI], Awaitable[None]]
 
 
+def consumers_alive(consumers: list[BaseMessageConsumer]):
+    """Readiness: bir consumer'ın döngüsü çöktüyse servis mesaj işleyemez, hazır değildir."""
+
+    async def check() -> None:
+        dead = [c.group_id for c in consumers if not c.is_running]
+        if dead:
+            raise RuntimeError(f"consumer durdu: {', '.join(dead)}")
+
+    return check
+
+
 def create_app(
     settings: BaseServiceSettings,
     routers: Iterable[APIRouter] = (),
@@ -64,7 +75,10 @@ def create_app(
                     if db is None:
                         raise RuntimeError(f"{consumer.group_id} consumer'ı DATABASE_URL ister")
                     consumer.attach_db(db)
+                consumer.attach_producer(producer)
                 await consumer.start_consuming(settings.KAFKA_BOOTSTRAP_SERVERS)
+            if consumer_list:
+                app.state.readiness_checks.setdefault("consumers", consumers_alive(consumer_list))
         app.state.producer = producer
 
         try:

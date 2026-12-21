@@ -128,6 +128,9 @@ class SagaInstance(Base):
     state: Mapped[str] = mapped_column(String(16))
     expected_reply: Mapped[str | None] = mapped_column(String(64))
     failure_reason: Mapped[str | None] = mapped_column(String(64))
+    # Beklenen cevabın son anı; geçerse SagaTimeoutWatcher devreye girer (Aşama 12).
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    timeouts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
