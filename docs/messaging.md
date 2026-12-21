@@ -71,6 +71,14 @@ Sadece restoran kabul etmeden önce iptal edilebilir. Kitaptaki *semantic lock* 
 | 4 | kitchen | `ConfirmCancelTicket` → `CANCELLED` | – | retriable |
 | 5 | order | Siparişi `CANCELLED` yap | – | retriable |
 
+### Uygulama: saga çerçevesi
+İki saga da Order servisindeki küçük bir çerçeveyle tanımlanır (`services/order/src/order_service/saga/`). Her saga bir adım listesidir; adımda ileri yönde bir komut ya da yerel işlem, geri sarmada bir compensation komutu ya da yerel işlem bulunur. Saga durumu `saga_instances` tablosunda kalıcıdır (hangi adımda, hangi cevabı bekliyor, ileri mi geri mi gidiyor).
+
+- Sipariş durumu, saga durumu ve gönderilen komut aynı transaction'da yazılır (outbox).
+- Cevap gelince saga satırı kilitlenir. Beklenen cevap değilse (geç, tekrar ya da bilinmeyen saga) yok sayılır.
+- FAILURE gelirse tamamlanmış adımlar ters sırayla geri sarılır. Pivot'tan sonraki bir adım ya da bir compensation başarısız olursa saga `FAILED` olur (elle müdahale).
+- İptal isteği `202` döner; sonuç asenkrondur. İptal reddedilirse sipariş `APPROVED`'a döner ve nedeni `cancel_rejection_reason` alanında görünür.
+
 ### Komut ve cevap içerikleri
 
 | Komut | Payload | Cevap (FAILURE nedeni) |

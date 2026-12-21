@@ -67,9 +67,13 @@ async def replica_menu(db: Database) -> dict[str, tuple[str, str]]:
         return {m.id: (m.name, str(m.price)) for m in restaurant.menu}
 
 
-async def outbox(db: Database) -> list[OutboxMessage]:
+async def outbox(db: Database, kind: str | None = None) -> list[OutboxMessage]:
+    """Outbox'taki mesajlar; `kind` verilirse yalnızca event/command."""
+    query = select(OutboxMessage).order_by(OutboxMessage.id)
+    if kind:
+        query = query.where(OutboxMessage.kind == kind)
     async with db.session_factory() as session:
-        return list((await session.scalars(select(OutboxMessage).order_by(OutboxMessage.id))).all())
+        return list((await session.scalars(query)).all())
 
 
 def order_body(**overrides: Any) -> dict[str, Any]:
@@ -148,7 +152,7 @@ async def test_create_order_happy_path(ctx) -> None:
         ("Ayran", 1),
     ]
 
-    [message] = await outbox(db)
+    [message] = await outbox(db, "event")
     assert (message.topic, message.key, message.type) == (
         "order.events",
         order["id"],
@@ -241,7 +245,9 @@ async def test_idempotency_key_prevents_duplicate_orders(ctx) -> None:
     assert other.status_code == 201
     # Anahtarsız istekler her seferinde yeni sipariş açar.
     assert (await client.post(BASE, json=order_body(), headers=CUSTOMER)).status_code == 201
-    assert [m.type for m in await outbox(db)] == ["OrderCreated"] * 3
+    assert [m.type for m in await outbox(db, "event")] == ["OrderCreated"] * 3
+    # Her sipariş için bir saga başlar (ilk komut VerifyConsumer).
+    assert [m.type for m in await outbox(db, "command")] == ["VerifyConsumer"] * 3
 
 
 async def test_concurrent_requests_with_same_key_create_one_order(ctx) -> None:
@@ -253,7 +259,8 @@ async def test_concurrent_requests_with_same_key_create_one_order(ctx) -> None:
     )
     assert sorted(r.status_code for r in responses) == [200, 200, 200, 200, 201]
     assert len({r.json()["id"] for r in responses}) == 1
-    assert len(await outbox(db)) == 1
+    assert len(await outbox(db, "event")) == 1
+    assert len(await outbox(db, "command")) == 1
 
 
 async def test_customer_cannot_see_others_orders(ctx) -> None:

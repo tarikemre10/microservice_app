@@ -8,27 +8,28 @@ import logging
 import re
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from fd_common import get_session
-from fd_common.messaging import publish_event
 from fd_common.security import CurrentUser, Role, require_roles
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from order_service import events
 from order_service.domain import (
     MAX_QUANTITY,
     OrderState,
     OrderValidationError,
     RequestedLine,
+    UnsupportedStateTransition,
     build_order,
 )
 from order_service.models import Order, OrderLineItem, ReplicaRestaurant
+from order_service.saga import CANCEL_ORDER, CREATE_ORDER, saga_manager
 
-EVENTS_TOPIC = "order.events"
 logger = logging.getLogger("order")
 router = APIRouter(tags=["orders"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -81,6 +82,7 @@ class OrderOut(BaseModel):
     delivery_address: str
     card_last4: str
     rejection_reason: str | None
+    cancel_rejection_reason: str | None
     created_at: datetime
 
 
@@ -100,29 +102,9 @@ def _out(order: Order) -> OrderOut:
         delivery_address=order.delivery_address,
         card_last4=order.card_last4,
         rejection_reason=order.rejection_reason,
+        cancel_rejection_reason=order.cancel_rejection_reason,
         created_at=order.created_at,
     )
-
-
-def _order_created_payload(order: Order) -> dict[str, Any]:
-    """docs/messaging.md §5. Para ondalık metin olarak taşınır; kart bilgisi event'e girmez."""
-    return {
-        "orderId": order.id,
-        "consumerId": order.consumer_id,
-        "restaurantId": order.restaurant_id,
-        "restaurantName": order.restaurant_name,
-        "lineItems": [
-            {
-                "menuItemId": li.menu_item_id,
-                "name": li.name,
-                "price": str(li.price),
-                "quantity": li.quantity,
-            }
-            for li in order.line_items
-        ],
-        "total": str(order.total),
-        "deliveryAddress": order.delivery_address,
-    }
 
 
 async def _find_by_key(session: AsyncSession, consumer_id: str, key: str) -> Order | None:
@@ -189,9 +171,9 @@ async def create_order(
     session.add(order)
     try:
         await session.flush()  # unique ihlali (aynı anahtar) burada yakalanır
-        publish_event(
-            session, EVENTS_TOPIC, "OrderCreated", _order_created_payload(order), key=order.id
-        )
+        events.order_created(session, order)
+        # Create Order Saga aynı transaction'da başlar: ilk komut (VerifyConsumer) outbox'a yazılır.
+        await saga_manager.start(session, CREATE_ORDER, order)
         await session.commit()
     except IntegrityError:
         # Aynı Idempotency-Key ile eşzamanlı iki istek: kazanan siparişi döndür.
@@ -208,10 +190,35 @@ async def create_order(
     return _out(order)
 
 
-@router.get("/{order_id}")
-async def get_order(order_id: str, user: CustomerDep, session: SessionDep) -> OrderOut:
-    order = await session.get(Order, order_id)
+async def _my_order(
+    session: AsyncSession, user: CurrentUser, order_id: str, lock: bool = False
+) -> Order:
+    order = await session.get(Order, order_id, with_for_update=lock)
     # Başkasının siparişi için de 404: siparişin var olduğu belli edilmez.
     if order is None or order.consumer_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Sipariş bulunamadı.")
+    return order
+
+
+@router.get("/{order_id}")
+async def get_order(order_id: str, user: CustomerDep, session: SessionDep) -> OrderOut:
+    return _out(await _my_order(session, user, order_id))
+
+
+@router.post("/{order_id}/cancel", status_code=status.HTTP_202_ACCEPTED)
+async def cancel_order(order_id: str, user: CustomerDep, session: SessionDep) -> OrderOut:
+    """cancelOrder: Cancel Order Saga'yı başlatır; sipariş hemen CANCEL_PENDING olur.
+
+    Sonuç asenkrondur (202): saga bitince sipariş CANCELLED olur ya da restoran siparişi
+    kabul etmişse APPROVED'a döner ve `cancel_rejection_reason` dolar.
+    """
+    order = await _my_order(session, user, order_id, lock=True)  # eşzamanlı iki iptal → biri 409
+    try:
+        await saga_manager.start(session, CANCEL_ORDER, order)
+    except UnsupportedStateTransition as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Yalnızca onaylanmış sipariş iptal edilebilir."
+        ) from exc
+    await session.commit()
+    logger.info("order cancel requested", extra={"order_id": order.id})
     return _out(order)

@@ -147,6 +147,18 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K89 | Saga sürerken (`CREATE_PENDING`) ve saga'da reddedilen (`CREATE_REJECTED`) ticket'lar restorana **gösterilmez**; varsayılan liste aktif durumlardır (`AWAITING_ACCEPTANCE` → `READY_FOR_PICKUP`). | Tüm ticket'ları göstermek | Restoran yalnızca ödemesi onaylanmış siparişleri görür; kartı reddedilen sipariş mutfağa hiç düşmez. |
 | K90 | Kitchen, restoran sahipliğini `RestaurantCreated`'dan **kopya** olarak tutar; kopyada olmayan restoran için `CreateTicket` `RESTAURANT_NOT_FOUND` ile başarısız olur. | Ticket'ı sahiplik kontrolü olmadan açmak | Ticket hiçbir restoran kullanıcısına ait olmadan açılmaz. Bedeli: kopyalar arasında gecikme olursa çok yeni bir restoranın ilk siparişi reddedilebilir (pratikte restoran sipariş almadan önce dakikalar geçer). |
 
+### 1.10 Aşama 8 – Create Order ve Cancel Order sagaları
+
+| # | Karar | Değerlendirilen alternatifler | Gerekçe |
+|---|---|---|---|
+| K91 | **Küçük, bildirimsel saga çerçevesi:** her saga bir adım listesi (komut / yerel işlem / compensation, retriable işareti); ortak `SagaManager` ileri gitmeyi ve geri sarmayı yürütür. | Her saga için elle yazılmış if/else; hazır kütüphane (Eventuate Tram, Temporal) | Kitaptaki saga DSL'ine (Böl. 4.2) benzer; iki saga kısa ve tablo gibi okunur, docs/messaging.md'deki tablolarla birebir eşleşir. Python'da hafif, hazır bir saga kütüphanesi yok; Temporal ayrı bir sunucu gerektirir. |
+| K92 | Saga durumu **`saga_instances` tablosunda kalıcı:** adım sırası, yön, durum, beklenen cevap türü, hata nedeni. Saga başlatma, sipariş değişikliği ve ilk komut tek transaction'dadır. | Saga durumunu bellekte tutmak | Servis çökse ya da yeniden başlasa saga kaldığı yerden devam eder (S8 gerçek ortamda doğrulandı). |
+| K93 | Cevap işlenirken saga satırı ve sipariş **`FOR UPDATE` ile kilitlenir**; yalnızca beklenen tür kabul edilir, gerisi loglanıp atlanır. | Cevabı türüne bakmadan işlemek | Geç gelen, tekrar gelen ya da eski bir saga'ya ait cevap saga'yı yanlış adıma taşıyamaz. |
+| K94 | Pivot'tan sonraki (retriable) bir adım ya da bir compensation FAILURE dönerse saga **`FAILED`** olur ve hata loglanır; otomatik geri sarma yapılmaz. | Sonsuz yeniden deneme; geri sarmaya devam etmek | Bu adımlar tasarım gereği başarısız olmamalı (K88). Olursa bu bir hata ya da veri tutarsızlığıdır ve elle incelenmelidir. Zaman aşımı ve yeniden deneme Aşama 12'de. |
+| K95 | `POST /api/orders/{id}/cancel` **202 Accepted** döner, sipariş hemen `CANCEL_PENDING` olur; sonuç asenkron. İptal reddedilirse sipariş `APPROVED`'a döner ve **`cancel_rejection_reason`** dolar. Yeni iptal denemesi nedeni temizler. | Saga bitene kadar HTTP isteğini bekletmek; ayrı `OrderCancelRejected` event'i | İstek servisler arası mesajlaşmaya bağlı kalmaz. Müşteri neden iptal edilemediğini görür; ek event gerekmez. |
+| K96 | Yalnızca `APPROVED` sipariş iptal edilebilir; kontrol saga'nın ilk yerel adımında durum makinesiyle yapılır (`begin_cancel`), sipariş satırı kilitlenir. | API'de ayrı durum kontrolü | Kural tek yerde (K78). Eşzamanlı iki iptal isteğinden biri 409 alır. |
+| K97 | Order'ın kendi event'leri (`OrderCreated/Approved/Rejected/Cancelled`) ayrı bir modülde (`events.py`) toplandı. | API ve saga kodunda ayrı ayrı yayınlamak | Payload biçimi tek yerde; Order History (Aşama 10) için sözleşme net. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -167,6 +179,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S12 | 5 | Testler bir hata yakaladı: yeni oluşturulan ya da düzenlenen menü, isme göre değil ekleme sırasına göre dönüyordu ve fiyatlar girildiği gibi (`25`, `25.00` yerine) çıkıyordu. Nesneler flush'tan sonra DB'den yeniden okunmadığı için ilişkinin `order_by` ayarı ve `NUMERIC(10,2)` yuvarlaması uygulanmıyordu. Sonuç olarak aynı restoranın cache'teki ve DB'deki hali farklı olabilirdi. | Fiyat girişte 2 haneye yuvarlanır; menü çıktıda ve event'te her zaman isme göre sıralanır. |
 | S13 | 6 | Aynı `Idempotency-Key` ile eşzamanlı iki istekte unique ihlali `commit`'te değil, satırın yazıldığı `flush`'ta oluşur (ikinci transaction, ilki commit edilene kadar unique index'te bekler, sonra hata alır). Hata yalnızca commit etrafında yakalansaydı ikinci istek 500 dönerdi. | `try` bloğu flush + outbox + commit'i birlikte kapsar; hata gelirse rollback yapılır ve kazanan sipariş 200 ile döner. 5 eşzamanlı istekle test edildi (tek sipariş, tek event). |
 | S14 | 7 | Yeni açılan Kitchen servisi, tüm `RestaurantCreated` geçmişini Kafka'dan (`earliest`) okuyarak sahiplik kopyasını kendisi kurdu; önceden açılmış restoranlar için ek işlem gerekmedi. Ancak Kafka'nın saklama süresi dolarsa yeni bir servis eski event'leri göremez. | Şimdilik sorun yok (Kafka varsayılan saklama 7 gün). Raporda sınır olarak belirtilecek; çözüm: log compaction ya da kopyayı ilk açılışta API'den doldurma. |
+| S15 | 8 | Order servisi `order.saga-replies`'ı baştan okuyunca, Aşama 5 ve 7'deki elle denemelerden kalan ve hiçbir saga'ya ait olmayan 6 cevap geldi. | Beklenen davranış: saga tablosunda olmayan cevaplar loglanıp atlandı (K93). Temiz kurulumda bu durum olmaz. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -200,6 +213,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Ticket aggregate'i ve durum makinesi (K84–K89), saga komutlarının cevap tablosu (docs/messaging.md). Kaynak: `services/kitchen/src/kitchen_service/`.
 - Accounting: yetkilendirme simülasyonu, kalıcı karar ve retriable geri alma (K86, K88). Kaynak: `services/accounting/src/accounting_service/`.
 - Semantic lock'un DB seviyesinde nasıl sağlandığı (K87): kabul ile iptalin yarışı için bir sequence diyagramı.
+- Saga çerçevesi (K91–K94): adım tanımı, `saga_instances` tablosu, ileri/geri yürütme için bir aktivite ya da durum diyagramı. Kaynak: `services/order/src/order_service/saga/`. Create Order ve Cancel Order sequence diyagramları gerçek mesaj adlarıyla çizilecek (`docs/messaging.md` §3–4).
+- Gerçek ortamda ölçülen saga süresi: bir sipariş ~1,9 sn'de APPROVED oluyor (4 komut-cevap turu; her mesaj outbox'tan 0,5 sn aralıkla okunuyor).
 - Kimlik (Aşama 4): `User` modeli, JWT içeriği (`sub`, `role`, `exp`), `fd_common.security` (`get_current_user`, `require_roles`). Kaynak: `services/auth/`, `libs/common/src/fd_common/security.py`.
 
 ### 3.4 Mimari tasarım
@@ -220,6 +235,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Senkron çağrı yok: dayanıklılık artar, ama veri kopyaları (replica) ve event şemalarının yönetimi gerekir.
 - Orkestrasyon: akış merkezi ve anlaşılır, ama Order servisi daha fazla sorumluluk taşır.
 - Veri kopyaları (replica): Order menüyü kendisi tuttuğu için Restaurant'a bağımlı değil, ama yeni restoran ya da menü değişikliği kısa bir süre gecikmeli görünür (K80).
+- Polling publisher gecikmesi: saga süresinin çoğu outbox'un 0,5 sn'lik okuma aralığından gelir (~1,9 sn/sipariş). Aralığı kısaltmak DB yükünü artırır; CDC (Debezium) bu gecikmeyi kaldırır.
 
 **İyileştirme önerileri** (kapsam dışı bırakılanlar)
 - Event sourcing (Böl. 6)

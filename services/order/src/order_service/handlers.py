@@ -8,7 +8,7 @@ yapılmaz; menü `restaurant.events`'ten gelen event'lerle burada güncel tutulu
 
 İki handler da iş seviyesinde idempotenttir: aynı event tekrar işlense de sonuç aynıdır.
 Aynı restoranın event'leri aynı Kafka anahtarıyla (restaurantId) geldiği için sırası korunur.
-Aşama 8'de saga cevapları (`order.saga-replies`) da buraya eklenecek.
+Saga cevapları (`order.saga-replies`) saga yöneticisine gider (saga/framework.py).
 """
 
 import logging
@@ -21,11 +21,17 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from order_service.models import ReplicaMenuItem, ReplicaRestaurant
+from order_service.saga import saga_manager
+from order_service.saga.framework import REPLY_TOPIC
 
 RESTAURANT_EVENTS_TOPIC = "restaurant.events"
 
 logger = logging.getLogger("order")
-consumer = MessageConsumer("order", [RESTAURANT_EVENTS_TOPIC])
+consumer = MessageConsumer("order", [RESTAURANT_EVENTS_TOPIC, REPLY_TOPIC])
+
+# Sagaların beklediği her cevap türü (VerifyConsumerReply, CreateTicketReply, ...) tek dağıtıcıya.
+for _reply_type in sorted(saga_manager.reply_types):
+    consumer.on(_reply_type)(saga_manager.handle_reply)
 
 
 async def _replace_menu(session: AsyncSession, restaurant_id: str, menu: list[dict[str, Any]]):

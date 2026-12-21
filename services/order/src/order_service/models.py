@@ -6,7 +6,16 @@ from decimal import Decimal
 
 from fd_common import Base
 from fd_common.messaging import OutboxMessage, ProcessedMessage  # metadata'ya kaydolsunlar
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from order_service.domain import (
@@ -41,6 +50,8 @@ class Order(Base):
     # Kart numarasının yalnızca son 4 hanesi saklanır.
     card_last4: Mapped[str] = mapped_column(String(4))
     rejection_reason: Mapped[str | None] = mapped_column(String(64))
+    # Son iptal girişimi reddedildiyse nedeni (ör. TICKET_ALREADY_ACCEPTED).
+    cancel_rejection_reason: Mapped[str | None] = mapped_column(String(64))
     # İstemcinin gönderdiği Idempotency-Key: aynı istek tekrar gelirse yeni sipariş açılmaz.
     idempotency_key: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -75,12 +86,14 @@ class Order(Base):
 
     def begin_cancel(self) -> None:
         self._apply(OrderAction.BEGIN_CANCEL)
+        self.cancel_rejection_reason = None
 
     def confirm_cancel(self) -> None:
         self._apply(OrderAction.CONFIRM_CANCEL)
 
-    def undo_cancel(self) -> None:
+    def undo_cancel(self, reason: str | None = None) -> None:
         self._apply(OrderAction.UNDO_CANCEL)
+        self.cancel_rejection_reason = reason
 
 
 class OrderLineItem(Base):
@@ -97,6 +110,28 @@ class OrderLineItem(Base):
     quantity: Mapped[int] = mapped_column(Integer)
 
     order: Mapped[Order] = relationship(back_populates="line_items")
+
+
+# --------------------------------------------------------------------------- saga durumu
+
+
+class SagaInstance(Base):
+    """Bir saga'nın kalıcı durumu: hangi adımda, hangi cevabı bekliyor (saga/framework.py)."""
+
+    __tablename__ = "saga_instances"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # = mesajlardaki saga_id
+    saga_type: Mapped[str] = mapped_column(String(32))
+    order_id: Mapped[str] = mapped_column(String(36), index=True)
+    step: Mapped[int] = mapped_column(Integer)
+    compensating: Mapped[bool] = mapped_column(Boolean)
+    state: Mapped[str] = mapped_column(String(16))
+    expected_reply: Mapped[str | None] = mapped_column(String(64))
+    failure_reason: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 # --------------------------------------------------------------------------- menü kopyası
@@ -145,4 +180,5 @@ __all__ = [
     "ProcessedMessage",
     "ReplicaMenuItem",
     "ReplicaRestaurant",
+    "SagaInstance",
 ]
