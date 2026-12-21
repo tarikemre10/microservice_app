@@ -163,6 +163,26 @@ services:
       - traefik.http.routers.accounting.middlewares=fd-auth@docker
       - traefik.http.services.accounting.loadbalancer.server.port=8000
 
+  delivery:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: delivery
+    environment:
+      SERVICE_NAME: delivery
+      API_PREFIX: /api/delivery
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DATABASE_URL: postgresql+asyncpg://delivery:${DELIVERY_DB_PASSWORD:?Variable not set}@postgres:5432/delivery
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.delivery.rule=PathPrefix(`/api/delivery`)
+      - traefik.http.routers.delivery.entrypoints=http
+      - traefik.http.routers.delivery.middlewares=fd-auth@docker
+      - traefik.http.services.delivery.loadbalancer.server.port=8000
+
   # -------------------------------------------------------------- altyapı
 
 

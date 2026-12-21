@@ -12,6 +12,7 @@ members = [
     "accounting-service",
     "auth-service",
     "consumer-service",
+    "delivery-service",
     "fd-common",
     "food-delivery",
     "kitchen-service",
@@ -345,6 +346,17 @@ dependencies = [
 requires-dist = [{ name = "fd-common", editable = "libs/common" }]
 
 [[package]]
+name = "delivery-service"
+version = "0.1.0"
+source = { editable = "services/delivery" }
+dependencies = [
+    { name = "fd-common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "fd-common", editable = "libs/common" }]
+
+[[package]]
 name = "dnspython"
 version = "2.9.2"
 source = { registry = "https://pypi.org/simple" }
@@ -417,6 +429,7 @@ dependencies = [
     { name = "accounting-service" },
     { name = "auth-service" },
     { name = "consumer-service" },
+    { name = "delivery-service" },
     { name = "fd-common" },
     { name = "kitchen-service" },
     { name = "order-service" },
@@ -436,6 +449,7 @@ requires-dist = [
     { name = "accounting-service", editable = "services/accounting" },
     { name = "auth-service", editable = "services/auth" },
     { name = "consumer-service", editable = "services/consumer" },
+    { name = "delivery-service", editable = "services/delivery" },
     { name = "fd-common", editable = "libs/common" },
     { name = "kitchen-service", editable = "services/kitchen" },
     { name = "order-service", editable = "services/order" },

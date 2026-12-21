@@ -12,7 +12,7 @@ Ayrıştırma **iş yeteneğine göre** yapılır (kitap, Bölüm 2.2.2). Her se
 | order | Sipariş oluşturma/iptal, **saga orkestratörü** | Order, OrderLineItem, saga durumu, restoran menüsü kopyası | PostgreSQL |
 | kitchen | Ticket yaşam döngüsü (mutfak) | Ticket, restoran sahipliği kopyası | PostgreSQL |
 | accounting | Ödeme yetkilendirme simülasyonu | Payment | PostgreSQL |
-| delivery | Kurye yönetimi, teslimat planlama ve takibi | Courier, Delivery, restoran adresi kopyası | PostgreSQL |
+| delivery | Kurye yönetimi, teslimat planlama ve takibi | Courier, Delivery, restoran adresi ve teslimat adresi kopyaları | PostgreSQL |
 | order-history | Müşterinin sipariş geçmişi (CQRS okuma modeli) | OrderHistoryView | MongoDB |
 
 ## 2. Dış API'ler (Traefik üzerinden)
@@ -29,7 +29,7 @@ Tüm istekler `/api/...` ile gateway'den girer. Traefik her isteği ForwardAuth 
 | kitchen | `GET /api/kitchen/tickets` | restoran | findTickets |
 | kitchen | `POST /api/kitchen/tickets/{id}/accept`, `.../preparing`, `.../ready` | restoran | acceptOrder, notePreparationStarted, noteOrderReadyForPickup |
 | accounting | `GET /api/accounting/payments/{orderId}` | müşteri | ödeme durumu (bilgi amaçlı) |
-| delivery | `PUT /api/delivery/couriers/me/availability`, `GET /api/delivery/deliveries/mine` | kurye | setCourierAvailability, findMyDeliveries |
+| delivery | `GET /api/delivery/couriers/me`, `PUT /api/delivery/couriers/me/availability`, `GET /api/delivery/deliveries/mine` | kurye | profil ve elindeki teslimat, setCourierAvailability, findMyDeliveries |
 | delivery | `POST /api/delivery/deliveries/{id}/pickup`, `.../deliver` | kurye | noteDeliveryPickedUp, noteDeliveryDelivered |
 | order-history | `GET /api/order-history`, `GET /api/order-history/{orderId}` | müşteri | findOrderHistory, getOrderDetails |
 
@@ -44,7 +44,7 @@ Servisler birbirine **senkron HTTP çağrısı yapmaz**. Tüm işbirliği Kafka 
 | order | `Order*` event'leri, saga komutları | `Restaurant*`/`Menu*` (menü kopyası), saga cevapları |
 | kitchen | `Ticket*` event'leri, saga cevapları | `RestaurantCreated` (sahiplik), `DeliveryPickedUp`, saga komutları |
 | accounting | saga cevapları | saga komutları |
-| delivery | `Delivery*` event'leri | `UserRegistered` (kurye profili), `RestaurantCreated` (adres), `TicketAccepted`, `TicketReadyForPickup` |
+| delivery | `Delivery*` event'leri | `UserRegistered` (kurye profili), `RestaurantCreated` (alım adresi), `OrderCreated` (teslimat adresi), `TicketAccepted`, `TicketReadyForPickup` |
 | order-history | – | `Order*`, `Ticket*`, `Delivery*` event'leri |
 
 ## 4. Altyapı bileşenleri

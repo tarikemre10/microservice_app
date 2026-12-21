@@ -159,6 +159,17 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K96 | Yalnızca `APPROVED` sipariş iptal edilebilir; kontrol saga'nın ilk yerel adımında durum makinesiyle yapılır (`begin_cancel`), sipariş satırı kilitlenir. | API'de ayrı durum kontrolü | Kural tek yerde (K78). Eşzamanlı iki iptal isteğinden biri 409 alır. |
 | K97 | Order'ın kendi event'leri (`OrderCreated/Approved/Rejected/Cancelled`) ayrı bir modülde (`events.py`) toplandı. | API ve saga kodunda ayrı ayrı yayınlamak | Payload biçimi tek yerde; Order History (Aşama 10) için sözleşme net. |
 
+### 1.11 Aşama 9 – Delivery servisi
+
+| # | Karar | Değerlendirilen alternatifler | Gerekçe |
+|---|---|---|---|
+| K98 | Teslimat adresi **`OrderCreated`'dan** alınır: Delivery `order.events`'i dinler ve adresi kendi kopyasında tutar. `TicketAccepted` adresten önce gelirse adres sonradan doldurulur. | Adresi `CreateTicket` → ticket → `TicketAccepted` ile taşımak | Mutfak, ihtiyacı olmayan müşteri adresini hiç görmez (veri minimizasyonu). Kitchen'da değişiklik gerekmez. Farklı topic'lerden gelen event'lerin sırası garanti olmadığı için iki yönden de doldurulur. |
+| K99 | **Delivery id = order id**; teslimat `TicketAccepted` ile açılır, tekrar gelen event yeni teslimat açmaz. | Ayrı UUID | K84 ile tutarlı; Order History ve Kitchen teslimatı sipariş id'siyle bulur. |
+| K100 | Atama politikası: müsait ve elinde teslimat olmayan kuryelerden **`idle_since`'i en eski olan**; boşa çıkan kuryeye **en eski bekleyen** teslimat (FIFO). Bir kurye aynı anda tek teslimat taşır. Müsait olmayan kurye elindeki teslimatı bitirebilir ama yeni teslimat almaz. | Rastgele seçim | İş kuryeler arasında adil dağılır; sonuç belirlenimci olduğu için test edilebilir. |
+| K101 | Atama yapan her transaction (yeni teslimat, kurye müsait oldu, teslim etti) **tek bir Postgres advisory lock'u** alır (`pg_advisory_xact_lock`). | Yalnızca satır kilidi / `FOR UPDATE SKIP LOCKED` (planlanan) | Satır kilidi yetmez: kurye müsait olurken aynı anda teslimat açılırsa iki transaction da diğerinin commit edilmemiş değişikliğini göremez ve atama kaybolur (S16, ölçüldü). Tek kilit atamaları sıraya sokar; demo ölçeğinde darboğaz değildir. Ölçeklenirken bölge (zone) başına kilit önerilir. |
+| K102 | Teslim alma ön koşulu: ticket hazır olmalı (`TicketReadyForPickup` → `ready_for_pickup`); değilse **409**. Başka kuryenin teslimatı 404. Tekrar gelen istek değişiklik yapmaz, event'i iki kez yayınlamaz. | Delivery'nin Kitchen'a senkron sorması | docs/domain.md'deki ön koşul; senkron çağrı yok, bilgi event'le gelir. |
+| K103 | Kurye ekranı için `GET /api/delivery/couriers/me` eklendi (profil, müsaitlik, elindeki teslimat ve adresleri). | Yalnızca `deliveries/mine` | Arayüz (Aşama 14) tek istekle kuryenin anlık durumunu gösterir. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -180,6 +191,8 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S13 | 6 | Aynı `Idempotency-Key` ile eşzamanlı iki istekte unique ihlali `commit`'te değil, satırın yazıldığı `flush`'ta oluşur (ikinci transaction, ilki commit edilene kadar unique index'te bekler, sonra hata alır). Hata yalnızca commit etrafında yakalansaydı ikinci istek 500 dönerdi. | `try` bloğu flush + outbox + commit'i birlikte kapsar; hata gelirse rollback yapılır ve kazanan sipariş 200 ile döner. 5 eşzamanlı istekle test edildi (tek sipariş, tek event). |
 | S14 | 7 | Yeni açılan Kitchen servisi, tüm `RestaurantCreated` geçmişini Kafka'dan (`earliest`) okuyarak sahiplik kopyasını kendisi kurdu; önceden açılmış restoranlar için ek işlem gerekmedi. Ancak Kafka'nın saklama süresi dolarsa yeni bir servis eski event'leri göremez. | Şimdilik sorun yok (Kafka varsayılan saklama 7 gün). Raporda sınır olarak belirtilecek; çözüm: log compaction ya da kopyayı ilk açılışta API'den doldurma. |
 | S15 | 8 | Order servisi `order.saga-replies`'ı baştan okuyunca, Aşama 5 ve 7'deki elle denemelerden kalan ve hiçbir saga'ya ait olmayan 6 cevap geldi. | Beklenen davranış: saga tablosunda olmayan cevaplar loglanıp atlandı (K93). Temiz kurulumda bu durum olmaz. |
+| S16 | 9 | Planlanan `FOR UPDATE SKIP LOCKED` ile kurye müsait olurken aynı anda gelen teslimat **atanmadan kalabiliyordu** (kurye boşta, teslimat bekliyor). Yarış testi kilitsiz sürümde 50 denemede 2 kez bu hatayı yakaladı. | Tüm atamalar tek bir transaction-düzeyi advisory lock'la sıraya sokuldu (K101). Aynı test kilitle 50/50 geçti; test kalıcı olarak 20 denemeyle çalışıyor. |
+| S17 | 9 | Delivery ilk açılışta `kitchen.events`'i baştan okudu ve önceki elle denemelerden kalan kabul edilmiş ticket'lar için teslimat açtı; yeni kayıt olan kurye en eski bekleyeni (FIFO) aldı. Bir denemede sipariş, Order'ın menü kopyası henüz güncellenmeden verildiği için 404 aldı (K80). | Beklenen davranış. Elle deneme betiği eski test kuryelerini önce "müsait değil" yaptı, sipariş isteğini restoran kopyaya ulaşana kadar tekrarladı. Temiz kurulumda geçmiş veri olmaz. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -215,6 +228,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Semantic lock'un DB seviyesinde nasıl sağlandığı (K87): kabul ile iptalin yarışı için bir sequence diyagramı.
 - Saga çerçevesi (K91–K94): adım tanımı, `saga_instances` tablosu, ileri/geri yürütme için bir aktivite ya da durum diyagramı. Kaynak: `services/order/src/order_service/saga/`. Create Order ve Cancel Order sequence diyagramları gerçek mesaj adlarıyla çizilecek (`docs/messaging.md` §3–4).
 - Gerçek ortamda ölçülen saga süresi: bir sipariş ~1,9 sn'de APPROVED oluyor (4 komut-cevap turu; her mesaj outbox'tan 0,5 sn aralıkla okunuyor).
+- Delivery (Aşama 9): teslimat durum makinesi, kurye atama akışı (iki tetikleyici) ve advisory lock gerekçesi (K100–K101, S16) için bir sequence diyagramı. Kaynak: `services/delivery/src/delivery_service/`.
 - Kimlik (Aşama 4): `User` modeli, JWT içeriği (`sub`, `role`, `exp`), `fd_common.security` (`get_current_user`, `require_roles`). Kaynak: `services/auth/`, `libs/common/src/fd_common/security.py`.
 
 ### 3.4 Mimari tasarım
@@ -236,6 +250,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Orkestrasyon: akış merkezi ve anlaşılır, ama Order servisi daha fazla sorumluluk taşır.
 - Veri kopyaları (replica): Order menüyü kendisi tuttuğu için Restaurant'a bağımlı değil, ama yeni restoran ya da menü değişikliği kısa bir süre gecikmeli görünür (K80).
 - Polling publisher gecikmesi: saga süresinin çoğu outbox'un 0,5 sn'lik okuma aralığından gelir (~1,9 sn/sipariş). Aralığı kısaltmak DB yükünü artırır; CDC (Debezium) bu gecikmeyi kaldırır.
+- Tek atama kilidi (K101): doğruluk için tüm atamalar sıraya girer. Binlerce kuryede darboğaz olur; bölge (zone) bazlı kilit ya da atamayı tek bir işçiye vermek gerekir.
 
 **İyileştirme önerileri** (kapsam dışı bırakılanlar)
 - Event sourcing (Böl. 6)
@@ -254,6 +269,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Python 3.14'e geçiş, Alembic loglarının da JSON olması
 - Idempotency-Key ile gelen tekrarlanan istekte gövdenin de aynı olduğunun kontrolü (gövde hash'i; farklıysa 422) ve anahtarların belirli süre sonra silinmesi
 - Gerçek ödeme altyapısında kart numarası yerine ödeme sağlayıcısının token'ı (tokenization)
+- Konuma göre kurye ataması (en yakın kurye) ve bölge bazlı atama kilidi
 
 ### 3.6 Video için gösterilecekler
 - `make up` ile tek komutla ayağa kalkış; Traefik panelinde servislerin otomatik keşfi.

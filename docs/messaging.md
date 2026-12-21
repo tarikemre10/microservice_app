@@ -100,15 +100,15 @@ Ticket zaten komutun hedef durumundaysa (komut tekrar geldi) değişiklik yapıl
 | `UserRegistered` | userId, role, name, email | consumer, delivery |
 | `RestaurantCreated` | restaurantId, ownerUserId, name, address, minimumOrderAmount, menu | order, kitchen, delivery |
 | `MenuRevised` | restaurantId, menu | order |
-| `OrderCreated` | orderId, consumerId, restaurantId, restaurantName, lineItems, total, deliveryAddress | order-history |
+| `OrderCreated` | orderId, consumerId, restaurantId, restaurantName, lineItems, total, deliveryAddress | delivery (teslimat adresi), order-history |
 | `OrderApproved` / `OrderRejected` / `OrderCancelled` | orderId, (reason) | order-history |
 | `TicketAccepted` | orderId, restaurantId, readyBy | delivery, order-history |
 | `TicketPreparationStarted` | orderId | order-history |
 | `TicketReadyForPickup` | orderId | delivery, order-history |
-| `DeliveryScheduled` | deliveryId, orderId | order-history |
-| `CourierAssigned` | deliveryId, orderId, courierName | order-history |
-| `DeliveryPickedUp` | deliveryId, orderId | kitchen, order-history |
-| `DeliveryDelivered` | deliveryId, orderId | order-history |
+| `DeliveryScheduled` | deliveryId (= orderId), orderId, restaurantId | order-history |
+| `CourierAssigned` | deliveryId, orderId, courierId, courierName | order-history |
+| `DeliveryPickedUp` | deliveryId, orderId, courierId | kitchen, order-history |
+| `DeliveryDelivered` | deliveryId, orderId, courierId | order-history |
 
 ## 6. Durum makineleri
 
