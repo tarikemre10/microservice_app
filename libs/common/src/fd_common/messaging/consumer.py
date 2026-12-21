@@ -15,18 +15,21 @@ kendi idempotency yöntemiyle yazar.
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from aiokafka import AIOKafkaConsumer, ConsumerRecord, TopicPartition
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import ValidationError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fd_common.context import request_id_var
 from fd_common.db import Database
-from fd_common.messaging.envelope import Envelope
+from fd_common.messaging.envelope import Envelope, headers_from_kafka
 from fd_common.messaging.outbox import ProcessedMessage
+from fd_common.metrics import MESSAGES_PROCESSED
+from fd_common.tracing import extract_context, tracer
 
 Handler = Callable[[AsyncSession, Envelope], Awaitable[None]]
 AnyHandler = Callable[[Any, Envelope], Awaitable[Any]]
@@ -100,36 +103,70 @@ class BaseMessageConsumer:
                 extra={"topic": record.topic, "offset": record.offset},
             )
             return
-        await self.handle(envelope)
+        await self.handle(envelope, headers_from_kafka(record.headers), topic=record.topic)
 
     # ----------------------------------------------------------------------- işleme
 
-    async def handle(self, envelope: Envelope) -> bool:
-        """Mesajı işler. Handler çalıştıysa True, atlandıysa (bilinmeyen tür/tekrar/hata) False."""
+    async def handle(
+        self,
+        envelope: Envelope,
+        headers: Mapping[str, str] | None = None,
+        topic: str | None = None,
+    ) -> bool:
+        """Mesajı işler. Handler çalıştıysa True, atlandıysa (bilinmeyen tür/tekrar/hata) False.
+
+        `headers` Kafka header'larıdır: içindeki `traceparent`, CONSUMER span'inin ebeveyni
+        olur; handler'ın DB çağrıları ve gönderdiği mesajlar bu span'in altına girer.
+        """
         handler = self.handlers.get(envelope.type)
         if handler is None:
             return False
         token = request_id_var.set(envelope.request_id)
         log_extra = {"message_type": envelope.type, "message_id": envelope.message_id}
+        attributes = {
+            "messaging.system": "kafka",
+            "messaging.consumer.group.name": self.group_id,
+            "messaging.message.id": envelope.message_id,
+            "messaging.operation.type": "process",
+            **({"messaging.destination.name": topic} if topic else {}),
+            **({"saga.id": envelope.saga_id} if envelope.saga_id else {}),
+        }
         try:
-            for attempt in range(1, self.max_attempts + 1):
-                try:
-                    if not await self._process(envelope, handler):
-                        logger.info("duplicate message skipped", extra=log_extra)
-                        return False
-                    logger.info("message handled", extra=log_extra)
-                    return True
-                except Exception:
-                    logger.exception(
-                        "message handler failed", extra={**log_extra, "attempt": attempt}
-                    )
-                    if attempt < self.max_attempts:
-                        await asyncio.sleep(self.retry_backoff * attempt)
-            # Aşama 12: burada dead letter topic'e gönderilecek.
-            logger.error("message dropped after retries", extra=log_extra)
-            return False
+            with tracer.start_as_current_span(
+                f"{envelope.type} process",
+                context=extract_context(headers or {}),
+                kind=SpanKind.CONSUMER,
+                attributes=attributes,
+                record_exception=False,
+                set_status_on_exception=False,
+            ) as span:
+                result = await self._handle_with_retries(envelope, handler, log_extra, span)
+            MESSAGES_PROCESSED.labels(self.group_id, envelope.type, result).inc()
+            return result == "ok"
         finally:
             request_id_var.reset(token)
+
+    async def _handle_with_retries(
+        self, envelope: Envelope, handler: AnyHandler, log_extra: dict[str, str], span: Any
+    ) -> str:
+        """Sonuç: "ok", "duplicate" ya da "failed"."""
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                if not await self._process(envelope, handler):
+                    logger.info("duplicate message skipped", extra=log_extra)
+                    span.set_attribute("messaging.duplicate", True)
+                    return "duplicate"
+                logger.info("message handled", extra=log_extra)
+                return "ok"
+            except Exception as exc:
+                logger.exception("message handler failed", extra={**log_extra, "attempt": attempt})
+                span.record_exception(exc, attributes={"attempt": attempt})
+                if attempt < self.max_attempts:
+                    await asyncio.sleep(self.retry_backoff * attempt)
+        # Aşama 12: burada dead letter topic'e gönderilecek.
+        logger.error("message dropped after retries", extra=log_extra)
+        span.set_status(Status(StatusCode.ERROR, "dropped after retries"))
+        return "failed"
 
     async def _process(self, envelope: Envelope, handler: AnyHandler) -> bool:
         """Handler'ı idempotent biçimde çalıştırır; mesaj daha önce işlendiyse False döner."""

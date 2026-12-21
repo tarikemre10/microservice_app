@@ -12,6 +12,8 @@ class BaseServiceSettings(BaseSettings):
     DATABASE_URL: str | None = None
     KAFKA_BOOTSTRAP_SERVERS: str | None = None
     LOG_LEVEL: str = "INFO"
+    # Ayarlıysa span'ler OTLP/gRPC ile bu adrese gönderilir (ör. http://jaeger:4317).
+    OTEL_EXPORTER_OTLP_ENDPOINT: str | None = None
 
     @field_validator("API_PREFIX")
     @classmethod

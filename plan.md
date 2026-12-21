@@ -53,7 +53,7 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 - [x] **10. Order History servisi (CQRS):** Tüm event'lerden MongoDB okuma modeli oluşur. Idempotent güncelleme, müşteriye göre filtreli sorgu, Kafka'dan yeniden oluşturma (replay).
 
 ### Faz 3 – Kesişen konular
-- [ ] **11. Gözlemlenebilirlik:** OpenTelemetry ile HTTP ve Kafka üzerinden uçtan uca izleme (Jaeger), loglarda trace id, compose healthcheck'leri.
+- [x] **11. Gözlemlenebilirlik:** OpenTelemetry ile HTTP ve Kafka üzerinden uçtan uca izleme (Jaeger), loglarda trace id, Prometheus + Grafana metrikleri, compose healthcheck'leri.
 - [ ] **12. Dayanıklılık:** Traefik rate limit/retry, consumer retry + dead letter topic, saga zaman aşımı. Servisin `--scale` ile çoğaltılması ve demo için seed verisi.
 
 ### Faz 4 – Arayüz

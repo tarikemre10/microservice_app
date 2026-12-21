@@ -41,6 +41,7 @@ services:
       SERVICE_NAME: auth
       API_PREFIX: /api/auth
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DATABASE_URL: postgresql+asyncpg://auth:${AUTH_DB_PASSWORD:?Variable not set}@postgres:5432/auth
       JWT_SECRET: ${JWT_SECRET:?Variable not set}
@@ -66,6 +67,7 @@ services:
       SERVICE_NAME: consumer
       API_PREFIX: /api/consumers
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DATABASE_URL: postgresql+asyncpg://consumer:${CONSUMER_DB_PASSWORD:?Variable not set}@postgres:5432/consumer
     labels:
@@ -93,6 +95,7 @@ services:
       SERVICE_NAME: restaurant
       API_PREFIX: /api/restaurants
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DATABASE_URL: postgresql+asyncpg://restaurant:${RESTAURANT_DB_PASSWORD:?Variable not set}@postgres:5432/restaurant
       REDIS_URL: redis://:${REDIS_PASSWORD:?Variable not set}@redis:6379/0
@@ -114,6 +117,7 @@ services:
       SERVICE_NAME: order
       API_PREFIX: /api/orders
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DATABASE_URL: postgresql+asyncpg://order:${ORDER_DB_PASSWORD:?Variable not set}@postgres:5432/order
     labels:
@@ -134,6 +138,7 @@ services:
       SERVICE_NAME: kitchen
       API_PREFIX: /api/kitchen
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DATABASE_URL: postgresql+asyncpg://kitchen:${KITCHEN_DB_PASSWORD:?Variable not set}@postgres:5432/kitchen
     labels:
@@ -154,6 +159,7 @@ services:
       SERVICE_NAME: accounting
       API_PREFIX: /api/accounting
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DATABASE_URL: postgresql+asyncpg://accounting:${ACCOUNTING_DB_PASSWORD:?Variable not set}@postgres:5432/accounting
     labels:
@@ -174,6 +180,7 @@ services:
       SERVICE_NAME: delivery
       API_PREFIX: /api/delivery
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DATABASE_URL: postgresql+asyncpg://delivery:${DELIVERY_DB_PASSWORD:?Variable not set}@postgres:5432/delivery
     labels:
@@ -200,6 +207,7 @@ services:
       SERVICE_NAME: order-history
       API_PREFIX: /api/order-history
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       MONGO_URL: mongodb://order_history:${ORDER_HISTORY_DB_PASSWORD:?Variable not set}@mongo:27017/order_history
     labels:
@@ -225,6 +233,12 @@ services:
       - --ping=true
       - --accesslog=true
       - --log.level=INFO
+      # Gözlemlenebilirlik (Aşama 11): trace gateway'de başlar, traceparent servislere iletilir.
+      - --tracing.serviceName=traefik
+      - --tracing.otlp.grpc.endpoint=jaeger:4317
+      - --tracing.otlp.grpc.insecure=true
+      # Prometheus metrikleri api entrypoint'inde (8080) /metrics altında.
+      - --metrics.prometheus=true
     ports:
       - "${GATEWAY_PORT:-8085}:80"
       - "${TRAEFIK_DASHBOARD_PORT:-8095}:8080"
@@ -387,11 +401,69 @@ services:
           memory: 128m
     networks: [fooddelivery]
 
+  # Servisler ve Traefik span'leri OTLP/gRPC ile 4317'ye gönderir (yalnızca iç ağ).
+  # Healthcheck yok: imajda shell/curl yok (S4). Kimse jaeger'a depends_on ile bağlanmaz;
+  # Jaeger kapalıyken exporter span'leri düşürür, iş akışı etkilenmez.
   jaeger:
     restart: unless-stopped
     image: jaegertracing/jaeger:2.10.0
     ports:
       - "${JAEGER_UI_PORT:-16686}:16686"
+    deploy:
+      resources:
+        limits:
+          memory: 384m
+    networks: [fooddelivery]
+
+  # Metrikler: Prometheus servisleri 15 sn'de bir kazır (pull), Grafana gösterir.
+  prometheus:
+    restart: unless-stopped
+    image: prom/prometheus:v3.6.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    networks: [fooddelivery]
+
+  grafana:
+    restart: unless-stopped
+    image: grafana/grafana:11.4.0
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Variable not set}
+      # Demo kolaylığı: giriş yapmadan salt okunur görüntüleme.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/food-delivery.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     deploy:
       resources:
         limits:
@@ -406,3 +478,5 @@ volumes:
   kafka-data:
   postgres-data:
   mongo-data:
+  prometheus-data:
+  grafana-data:

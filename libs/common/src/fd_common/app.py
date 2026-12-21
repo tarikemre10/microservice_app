@@ -11,7 +11,9 @@ from fd_common.logging import configure_logging
 from fd_common.messaging.consumer import BaseMessageConsumer
 from fd_common.messaging.kafka import create_producer, kafka_readiness
 from fd_common.messaging.publisher import OutboxPublisher
+from fd_common.metrics import metrics_router
 from fd_common.middleware import CorrelationIdMiddleware
+from fd_common.tracing import instrument_engine, setup_tracing, shutdown_tracing
 
 Hook = Callable[[FastAPI], Awaitable[None]]
 
@@ -26,9 +28,9 @@ def create_app(
 ) -> FastAPI:
     """Bir servisin FastAPI uygulamasını chassis ile birlikte kurar.
 
-    Log, correlation id, health uçları, DB bağlantısı, Kafka producer, outbox publisher ve
-    consumer'ların yaşam döngüsü burada bağlanır; servis yalnızca kendi router'larını,
-    consumer'larını ve hook'larını verir.
+    Log, correlation id, izleme (OpenTelemetry), metrikler, health uçları, DB bağlantısı,
+    Kafka producer, outbox publisher ve consumer'ların yaşam döngüsü burada bağlanır; servis
+    yalnızca kendi router'larını, consumer'larını ve hook'larını verir.
     """
     configure_logging(settings.SERVICE_NAME, settings.LOG_LEVEL)
     set_service_name(settings.SERVICE_NAME)
@@ -44,6 +46,7 @@ def create_app(
         app.state.db = db
         if db is not None:
             app.state.readiness_checks.setdefault("database", db.ping)
+            instrument_engine(db.engine)
 
         # Servis hook'ları önce: consumer'ların ihtiyaç duyduğu bağlantılar (ör. Mongo) hazır olsun.
         for hook in startup_hooks:
@@ -78,6 +81,7 @@ def create_app(
                 await hook(app)
             if db is not None:
                 await db.dispose()
+            shutdown_tracing()
 
     app = FastAPI(
         title=f"Food Delivery App – {settings.SERVICE_NAME} service",
@@ -87,6 +91,9 @@ def create_app(
         redoc_url=None,
     )
     app.add_middleware(CorrelationIdMiddleware)
+    setup_tracing(app, settings)
+    # /metrics önekin dışında: Traefik yalnızca API_PREFIX'i yönlendirir, dışarıya açılmaz.
+    app.include_router(metrics_router())
     app.include_router(health_router(), prefix=prefix)
     for router in routers:
         app.include_router(router, prefix=prefix)

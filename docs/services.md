@@ -56,5 +56,6 @@ Servisler birbirine **senkron HTTP çağrısı yapmaz**. Tüm işbirliği Kafka 
 | PostgreSQL | Servis başına ayrı veritabanı |
 | MongoDB | Order History okuma modeli |
 | Redis | Restoran/menü cache |
-| Jaeger | Dağıtık izleme (OpenTelemetry) |
+| Jaeger | Dağıtık izleme (OpenTelemetry, OTLP/gRPC 4317) |
+| Prometheus + Grafana | Metrikler: servislerin `/metrics` ucu ve Traefik kazınır, Grafana'da hazır pano |
 | Frontend (React) | Müşteri, restoran ve kurye ekranları |

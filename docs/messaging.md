@@ -166,3 +166,51 @@ Event'ler farklı topic'lerden geldiği için sırası karışabilir (örn. `Cou
 Kurye bilgisi (`DeliveryScheduled`, `CourierAssigned`) hazırlıkla paralel ilerlediği için ana duruma değil, ayrı bir "kurye" alanına yazılır (örn. "Kurye bekleniyor" / "Kurye: Ali").
 
 **Uygulama (Aşama 10):** Okuma modeli MongoDB'deki `orders` koleksiyonudur (`_id` = orderId). Her kaynağın ilerlemesi ayrı bir sıra numarasıyla tutulur (`orderRank`, `ticketRank`, `deliveryRank`) ve yalnızca `$max` ile artar; durum adı ve Türkçe etiket okuma anında hesaplanır (`services/order_history/src/order_history_service/status.py`). Her event tek bir atomik `update_one` ile uygulanır; işlenen mesaj id'leri dokümanın `applied` alanında tutulur (idempotency, transaction gerekmez). Model `make rebuild-order-history` ile Kafka'daki event'lerden baştan kurulabilir.
+
+## 8. İzleme ve metrikler (Aşama 11)
+
+### Trace bağlamı mesajlarla nasıl taşınır
+
+Her mesajın Kafka header'ları:
+
+| Header | İçerik |
+|---|---|
+| `message_id`, `type`, `kind` | Zarftaki alanların kopyası. Mesajı açmadan yönlendirme ve izleme için. |
+| `request_id` | Correlation id. Mesajı doğuran HTTP isteğinin `X-Request-ID`'si; loglarda aranır. |
+| `traceparent` | W3C trace bağlamı (OpenTelemetry). Consumer span'i bu span'in çocuğu olur. |
+
+Outbox'a yazılırken (`_enqueue`) kısa bir `"<Tür> send"` PRODUCER span'i açılır ve bağlamı header'lara yazılır. Polling publisher mesajı sonradan, ayrı bir döngüde gönderir; o anda isteğin bağlamı artık yoktur. Bağlam bu yüzden outbox satırında saklanır.
+
+Consumer header'dan bağlamı çıkarır ve `"<Tür> process"` CONSUMER span'ini açar. Handler'ın SQL/Mongo çağrıları ve gönderdiği yeni mesajlar bu span'in altına girer.
+
+Sonuç: bir sipariş isteği, saga'nın bütün komut/cevap turları ve ardından gelen event'ler Jaeger'da **tek bir trace** olarak görünür:
+
+```
+traefik POST → auth /verify → order POST /api/orders
+  ├─ OrderCreated send   → order-history, delivery (process)
+  └─ VerifyConsumer send → consumer → Reply → order → CreateTicket → kitchen → Reply → order
+       → AuthorizeCard → accounting → Reply → order → ApproveTicket → kitchen → Reply → order
+       → OrderApproved send → order-history (process)
+```
+
+Restoranın "kabul" ya da kuryenin "teslim aldım" isteği yeni bir trace başlatır ve kendi event zincirini taşır.
+
+Örnekleme: her şey kaydedilir. Tek istisna, ebeveyni olmayan DB/Redis/Mongo çağrılarıdır; bunlar atılır (`DropOrphanClientSpans`). Outbox publisher'ın 0,5 sn'lik sorguları ve readiness ping'leri Jaeger'ı doldurmasın diye. Health ve `/metrics` istekleri de izlenmez.
+
+### Loglar
+
+Bir span içinde yazılan her JSON log satırında `trace_id` ve `span_id` vardır. Bir hatanın log satırından Jaeger'daki trace'e (`/trace/<trace_id>`) doğrudan geçilir.
+
+### Metrikler (Prometheus)
+
+Her servis kökte `/metrics` ucunu açar. Bu uç API önekinin dışında olduğu için gateway'den erişilemez. Prometheus 15 sn'de bir kazır; servisleri Docker DNS ile bulur (`dns_sd`), bu sayede `--scale` ile çalışan her kopya ayrı bir hedef olur.
+
+| Metrik | Etiketler | Nerede |
+|---|---|---|
+| `http_requests_total` | service, method, route (şablon), status | `CorrelationIdMiddleware` |
+| `http_request_duration_seconds` (histogram) | service, method, route | aynı |
+| `messages_processed_total` | consumer, type, result (`ok` / `duplicate` / `failed`) | `BaseMessageConsumer.handle` |
+| `outbox_published_total` | topic | `OutboxPublisher` |
+| `traefik_service_requests_total` vb. | service, code | Traefik |
+
+Grafana'daki "Food Delivery – Servisler" panosu otomatik yüklenir. Panellerde istek/sn, p95 gecikme, 4xx/5xx, endpoint dağılımı, Kafka mesajları, outbox yayını ve gateway trafiği bulunur.

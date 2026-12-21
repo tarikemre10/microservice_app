@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from fd_common.db import Database
 from fd_common.messaging.envelope import headers_to_kafka
 from fd_common.messaging.outbox import OutboxMessage
+from fd_common.metrics import OUTBOX_PUBLISHED
 
 logger = logging.getLogger("fd.outbox")
 
@@ -129,6 +130,7 @@ class OutboxPublisher:
                         headers=headers_to_kafka(row.headers),
                     )
                     sent_ids.append(row.id)
+                    OUTBOX_PUBLISHED.labels(row.topic).inc()
             finally:
                 # Hata olsa bile gönderilenler işaretlenir; kalanlar sonraki turda denenir.
                 if sent_ids:

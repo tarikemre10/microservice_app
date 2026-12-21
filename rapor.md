@@ -181,6 +181,21 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K108 | Mongo istemcisi **pymongo'nun async API'si** (`AsyncMongoClient`, `tz_aware=True`). | Motor | Motor kullanımdan kaldırılıyor (pymongo async'e yönlendiriyor). `tz_aware` olmadan tarihler saat dilimisiz döner. |
 | K109 | `OrderCreated`'dan önce gelen event dokümanı **kısmi** oluşturur; `consumerId` gelene kadar müşteriye görünmez (liste ve detay). Liste en yeni önce, `limit/offset` ile sayfalanır; başkasının siparişi 404. | Kısmi kaydı reddedip event'i yeniden denemek | Sıra garantisi olmayan topic'ler arasında event kaybolmaz; OrderCreated gelince kayıt tamamlanır. |
 
+### 1.13 Aşama 11 – Gözlemlenebilirlik
+
+| # | Karar | Değerlendirilen alternatifler | Gerekçe |
+|---|---|---|---|
+| K110 | Dağıtık izleme için **OpenTelemetry SDK + OTLP/gRPC → Jaeger**. Kurulum chassis'te (`fd_common/tracing.py`); exporter yalnızca `OTEL_EXPORTER_OTLP_ENDPOINT` ayarlıysa kurulur. FastAPI, SQLAlchemy, Redis ve pymongo otomatik enstrümante edilir (Redis/pymongo yalnızca imajda kuruluysa). | Jaeger'ın eski istemci kütüphaneleri; elle span | OTel üreticiden bağımsız standarttır, Jaeger v2 OTLP'yi doğrudan alır. Endpoint yoksa no-op kalır: testler ve yerel çalıştırma Jaeger istemez. |
+| K111 | Trace bağlamı Kafka'da **W3C `traceparent` header'ı** olarak taşınır ve mesaj **outbox'a yazılırken** satırın header'larına eklenir; ayrıca kısa bir `"<Tür> send"` PRODUCER span'i açılır. | Zarfa (`Envelope`) alan eklemek; aiokafka enstrümantasyonu | Mesajı polling publisher sonradan, ayrı bir döngüde gönderir; o anda isteğin bağlamı yoktur. Kafka-düzeyi enstrümantasyon bu yüzden yanlış ebeveyn verirdi. Header standarttır, zarf şeması değişmez (kullanıcı kararı). |
+| K112 | Consumer span'i yayınlayan span'in **çocuğu** olur (link değil). | Her mesajda yeni trace + span link | Bir siparişin HTTP isteği, saga'nın bütün komut/cevap turları ve event'leri Jaeger'da tek trace olarak görünür: ölçülen trace 8 servis, 92 span (kullanıcı kararı). Restoranın/kuryenin sonraki istekleri kendi trace'lerini başlatır. |
+| K113 | **Traefik de izlenir** (`--tracing.otlp`). Trace gateway'de başlar; ForwardAuth çağrısı (auth `/verify`) aynı trace'te görünür. | Yalnızca servisler | Gateway ve yetki kontrolünün süresi de görünür (kullanıcı kararı). |
+| K114 | Örnekleme %100, tek istisna: **ebeveyni olmayan CLIENT span'leri atılır** (`DropOrphanClientSpans`, `ParentBased` ile). Health ve `/metrics` istekleri izlenmez. | Her şeyi kaydetmek; oranla örnekleme | Outbox publisher her servis için 0,5 sn'de bir sorgu atar. Bu sorgular kaydedilseydi Jaeger dakikada ~1000 anlamsız trace ile dolardı. Ölçüldü: kök span'lerin tamamı gerçek HTTP istekleri. Demo hacminde %100 sorun değil. |
+| K115 | JSON loglara aktif span'in `trace_id`/`span_id`'si eklenir; `request_id` kalır. | Yalnızca request_id | Logdan Jaeger'daki trace'e doğrudan geçilir (`/trace/<id>`). request_id istemciye döner, trace_id iç izdir. |
+| K116 | **Metrikler: Prometheus (pull) + Grafana.** Her servis kökte `/metrics` açar; bu uç API önekinin dışındadır, Traefik onu yönlendirmez. Metrikler: HTTP istek sayısı/süresi (route şablonuyla), işlenen mesajlar (ok/duplicate/failed), outbox yayınları; Traefik'in kendi metrikleri. | OTel metrics + collector; push gateway | Kullanıcı isteği; basit tutuldu. `prometheus-client` tek bağımlılıktır. Etiket olarak gerçek yol değil şablon kullanılır (kardinalite). |
+| K117 | Prometheus servisleri **Docker DNS ile bulur** (`dns_sd_configs`, tip A). | Statik hedef listesi | `--scale order=3` ile her kopya ayrı hedef olur (Aşama 12'de gösterilecek). Eklenen servis için yalnızca isim listesine bir satır eklenir. |
+| K118 | Grafana veri kaynağı ve "Food Delivery – Servisler" panosu **provisioning** ile dosyadan yüklenir; anonim görüntüleme açık (Viewer), admin şifresi `.env`'de. | Panoyu elle kurup dışa aktarmak | `make up` sonrası pano hazırdır, kod olarak versiyonlanır. |
+| K119 | **Healthcheck:** Prometheus (`/-/healthy`) ve Grafana (`/api/health`) için eklendi. Jaeger ve Kafka UI'da araç olmadığı için yok (S4). Hiçbir servis Jaeger'a `depends_on` ile bağlanmaz. | Jaeger'a bağımlılık | Gözlemlenebilirlik iş akışını durdurmamalı. Denendi: Jaeger kapalıyken tam akış (sipariş → teslim) çalıştı; exporter yalnızca uyarı logladı. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -206,6 +221,10 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S17 | 9 | Delivery ilk açılışta `kitchen.events`'i baştan okudu ve önceki elle denemelerden kalan kabul edilmiş ticket'lar için teslimat açtı; yeni kayıt olan kurye en eski bekleyeni (FIFO) aldı. Bir denemede sipariş, Order'ın menü kopyası henüz güncellenmeden verildiği için 404 aldı (K80). | Beklenen davranış. Elle deneme betiği eski test kuryelerini önce "müsait değil" yaptı, sipariş isteğini restoran kopyaya ulaşana kadar tekrarladı. Temiz kurulumda geçmiş veri olmaz. |
 | S18 | 10 | Ortak Dockerfile her servisten `alembic.ini` ve `alembic/` kopyalıyordu; Alembic'i olmayan Order History'nin imajı kurulamazdı. Ayrıca servis dizini `order-history` olursa Python modül adı (`order-history_service`) geçersiz olurdu. | Migration dosyaları bind-mount ile yalnızca varsa kopyalanır. Dizin `services/order_history`, compose'daki servis adı `order-history`. |
 | S19 | 10 | Elle denemede "Restoran kabul etti" anında kurye alanı boştu, birkaç yüz ms sonra doldu. | Beklenen: kitchen.events ve delivery.events ayrı topic'ler, okuma modeli sonunda tutarlı (eventual consistency). Raporda CQRS ödünleşimi olarak anlatılacak. |
+| S20 | 11 | İzleme açılınca Order, Kitchen ve diğer servisler başlamadı: chassis pymongo enstrümantasyonunu içe aktarıyordu, ama pymongo yalnızca Order History'nin imajında kurulu. | Redis/pymongo enstrümantasyonu yalnızca kütüphane kuruluysa (`importlib.util.find_spec`) yüklenir. |
+| S21 | 11 | HTTP metriklerinde route etiketi hep `unmatched` çıktı. FastAPI 0.168, `include_router` ile eklenen route'ları iç içe tutuyor; `scope["route"].path` öneksiz (`/items/{id}`) geliyor. | Route şablonu OpenTelemetry'nin kendi çözücüsüyle bulunur. Metrik etiketi ile span adı aynı olur (`/api/orders/{order_id}`). Testle doğrulandı. |
+| S22 | 11 | SQLAlchemy enstrümantasyonu `create_async_engine`'i sarmalıyor, ama chassis bu fonksiyonu modül yüklenirken adıyla içe aktardığı için sarmalama etkisiz kalacaktı. | Engine, oluşturulduktan sonra açıkça enstrümante edilir (`instrument_engine`). |
+| S23 | 11 | Jaeger trace'leri bellekte tutuyor; Jaeger yeniden başlayınca eski trace'ler kayboldu. Elle denemede yine önceki koşunun boşta kalan kuryesi teslimatı aldı (S17 ile aynı). | Demo için yeterli. Kalıcı depolama (Badger/Elasticsearch) iyileştirme önerisi. Deneme betiği kurye listesini her koşudan önce auth DB'den yeniler. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -243,16 +262,17 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Gerçek ortamda ölçülen saga süresi: bir sipariş ~1,9 sn'de APPROVED oluyor (4 komut-cevap turu; her mesaj outbox'tan 0,5 sn aralıkla okunuyor).
 - Delivery (Aşama 9): teslimat durum makinesi, kurye atama akışı (iki tetikleyici) ve advisory lock gerekçesi (K100–K101, S16) için bir sequence diyagramı. Kaynak: `services/delivery/src/delivery_service/`.
 - Order History / CQRS (Aşama 10): okuma modeli dokümanının yapısı (alanlar, sıra numaraları, `applied`, timeline), event → alan eşleme tablosu (`status.py`), idempotent atomik güncelleme (K105) ve replay akışı (K107) için birer diyagram. Kaynak: `services/order_history/`.
+- Gözlemlenebilirlik (Aşama 11): bir siparişin Jaeger'daki trace'inin ekran görüntüsü (traefik → auth → order → saga turları → order-history), trace bağlamının outbox → Kafka header → consumer yolculuğu için bir sequence diyagramı (K111–K112), Grafana panosunun ekran görüntüsü. Kaynak: `libs/common/src/fd_common/tracing.py`, `metrics.py`, `docs/messaging.md` §8.
 - Kimlik (Aşama 4): `User` modeli, JWT içeriği (`sub`, `role`, `exp`), `fd_common.security` (`get_current_user`, `require_roles`). Kaynak: `services/auth/`, `libs/common/src/fd_common/security.py`.
 
 ### 3.4 Mimari tasarım
 - Kaynak: `docs/services.md`: servis listesi, sahip olunan veri, API'ler, işbirlikleri, altyapı bileşenleri.
 - Diyagramlar: bileşen diyagramı (servisler + Kafka + DB'ler + gateway), deployment diyagramı (Docker Compose, network, portlar).
-- **Kullanılan desenler tablosu** (kitap sayfalarıyla): Microservice architecture, Decompose by business capability, API gateway, Access token, Server-side discovery / 3rd party registration, Messaging, Transactional outbox + polling publisher, Idempotent consumer, Saga (orkestrasyon), Semantic lock, CQRS, Database per service, Microservice chassis, Externalized configuration, Health check API, Log aggregation (JSON log), Distributed tracing, Deploy a service as a container.
+- **Kullanılan desenler tablosu** (kitap sayfalarıyla): Microservice architecture, Decompose by business capability, API gateway, Access token, Server-side discovery / 3rd party registration, Messaging, Transactional outbox + polling publisher, Idempotent consumer, Saga (orkestrasyon), Semantic lock, CQRS, Database per service, Microservice chassis, Externalized configuration, Health check API, Log aggregation (JSON log), Distributed tracing, Application metrics, Deploy a service as a container.
 - **Cache-aside (Redis):** okuma ve geçersiz kılma akışı (K74–K75), Redis düşükken davranış. Bir sequence diyagramı eklenebilir.
 - **Güvenlik akışı (Access token deseni, s. 354):** istemci → Traefik → ForwardAuth (`/api/auth/verify`) → token geçerliyse `X-User-Id`/`X-User-Role` eklenir → servis rolü kontrol eder. Bunun için bir sequence diyagramı çizilecek; "yumuşak" doğrulama ve header sahteciliğine karşı koruma (K59) anlatılacak.
 - **Teknoloji seçimleri ve gerekçeleri:** Bölüm 1'deki K tablosu özetlenecek.
-- **Hocanın örneğiyle karşılaştırma** (`microservices-sample`): Zuul ↔ Traefik, Consul ↔ Docker discovery, RabbitMQ ↔ Kafka, Mongo+MySQL ↔ Postgres+Mongo+Redis, ELK ↔ JSON log + Jaeger.
+- **Hocanın örneğiyle karşılaştırma** (`microservices-sample`): Zuul ↔ Traefik, Consul ↔ Docker discovery, RabbitMQ ↔ Kafka, Mongo+MySQL ↔ Postgres+Mongo+Redis, ELK ↔ JSON log + Jaeger + Prometheus/Grafana.
 - **Template kullanımı:** `full-stack-fastapi-template`'ten alınanlar (config yapısı, Alembic, uv'li Dockerfile adımları, prestart mantığı, React arayüz) ve bizim yazdıklarımız açıkça ayrılacak.
 
 ### 3.5 Değerlendirme, tartışma ve iyileştirme önerileri
@@ -265,6 +285,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Veri kopyaları (replica): Order menüyü kendisi tuttuğu için Restaurant'a bağımlı değil, ama yeni restoran ya da menü değişikliği kısa bir süre gecikmeli görünür (K80).
 - Polling publisher gecikmesi: saga süresinin çoğu outbox'un 0,5 sn'lik okuma aralığından gelir (~1,9 sn/sipariş). Aralığı kısaltmak DB yükünü artırır; CDC (Debezium) bu gecikmeyi kaldırır.
 - Tek atama kilidi (K101): doğruluk için tüm atamalar sıraya girer. Binlerce kuryede darboğaz olur; bölge (zone) bazlı kilit ya da atamayı tek bir işçiye vermek gerekir.
+- İzleme maliyeti: her istek ve mesaj span üretir (%100 örnekleme). Demo hacminde ihmal edilebilir; yüksek trafikte oranla ya da kuyruk tabanlı (tail-based) örnekleme gerekir. Uzun yaşayan sipariş trace'i (dakikalar süren teslimat) tek trace'te değil, istek başına ayrı trace'lerde görünür.
 - CQRS: okuma modeli birkaç yüz ms geriden gelir (S19); yazma tarafının (Order) cevabı ile müşterinin listesi bir an farklı olabilir. Karşılığında liste tek sorguyla, servisler arası join olmadan döner ve Order/Kitchen/Delivery kapalıyken bile okunabilir.
 
 **İyileştirme önerileri** (kapsam dışı bırakılanlar)
@@ -274,7 +295,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Consumer-driven contract testleri
 - API composition / BFF
 - Revise Order sagası, kurye konum takibi, servis bölgesi kontrolü
-- Prometheus + Grafana metrikleri, merkezi log toplama (Loki/ELK)
+- Merkezi log toplama (Loki/ELK), Prometheus alarm kuralları (Alertmanager), Jaeger için kalıcı depolama, log ↔ trace bağlantısının Grafana'da kurulması
 - Her servise ayrı veritabanı sunucusu, Kafka cluster'ı
 - HTTPS (Traefik + Let's Encrypt)
 - Refresh token ve token iptali (logout/blacklist); HS256 yerine RS256 + JWKS (servisler public key ile doğrulayabilir)
@@ -293,4 +314,5 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Kart reddi → compensation.
 - İptal ve geç kalmış iptal (semantic lock).
 - Bir servisi durdurup sipariş vermek → servis geri gelince saga'nın tamamlanması.
-- Jaeger'da bir siparişin tüm servislerdeki izi; loglarda aynı `request_id`.
+- Jaeger'da bir siparişin tüm servislerdeki izi (tek trace, gateway'den order-history'ye); loglarda aynı `request_id` ve `trace_id`.
+- Grafana panosu: siparişler verilirken istek/sn, p95 gecikme ve Kafka mesaj grafiklerinin hareketi; Prometheus Targets sayfası.

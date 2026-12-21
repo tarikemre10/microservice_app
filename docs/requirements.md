@@ -105,6 +105,6 @@ Then   sipariş APPROVAL_PENDING olarak kabul edilir, mesaj Kafka'da bekler
 | Tutarlılık | Servisler arası işlemler sonunda tutarlı olmalı. | Saga + compensating transaction, semantic lock (`*_PENDING` durumları), idempotent consumer |
 | Performans | Menü okumaları hızlı olmalı; sipariş sorguları servisler arası join gerektirmemeli. | Redis cache, CQRS okuma modeli (Order History) |
 | Güvenlik | Yalnızca yetkili roller ilgili işlemleri yapabilmeli; hassas veri saklanmamalı. | JWT, gateway'de ForwardAuth, rol kontrolü, parola hash, kart numarasının yalnızca son 4 hanesi saklanır |
-| Gözlemlenebilirlik | Bir siparişin tüm servislerdeki yolu izlenebilmeli. | Health check, JSON log + correlation id, OpenTelemetry + Jaeger |
+| Gözlemlenebilirlik | Bir siparişin tüm servislerdeki yolu izlenebilmeli. | Health check, JSON log + correlation id + trace id, OpenTelemetry + Jaeger (HTTP ve Kafka üzerinden tek trace), Prometheus + Grafana metrikleri |
 | Bağımsız geliştirme/dağıtım | Servisler ayrı ayrı derlenip dağıtılabilmeli. | Servis başına container ve veritabanı, ortak chassis kütüphanesi |
 | Test edilebilirlik | İş kuralları ve saga akışları otomatik test edilebilmeli. | Unit testler, uçtan uca saga testleri, CI |

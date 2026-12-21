@@ -6,6 +6,7 @@ Kitap: Transactional outbox (s. 98). Kafka'ya gönderimi OutboxPublisher yapar.
 from datetime import datetime
 from typing import Any
 
+from opentelemetry.trace import SpanKind
 from sqlalchemy import BigInteger, DateTime, Identity, Index, String, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from fd_common.context import get_service_name, request_id_var
 from fd_common.db import Base
 from fd_common.messaging.envelope import Envelope, MessageKind, Outcome
+from fd_common.tracing import inject_context, tracer
 
 
 class OutboxMessage(Base):
@@ -49,6 +51,22 @@ class ProcessedMessage(Base):
 
 
 def _enqueue(session: AsyncSession, topic: str, key: str | None, envelope: Envelope) -> Envelope:
+    headers = envelope.header_dict()
+    # Gönderimi publisher ayrı bir döngüde yapar; o an istek/mesaj bağlamı kaybolmuş olur.
+    # Bu yüzden bağlam (W3C traceparent) satırın header'larına şimdi yazılır ve Kafka
+    # header'ı olarak consumer'a ulaşır. Kısa PRODUCER span'i "bu mesaj gönderildi"yi gösterir.
+    with tracer.start_as_current_span(
+        f"{envelope.type} send",
+        kind=SpanKind.PRODUCER,
+        attributes={
+            "messaging.system": "kafka",
+            "messaging.destination.name": topic,
+            "messaging.message.id": envelope.message_id,
+            "messaging.operation.type": "send",
+            **({"saga.id": envelope.saga_id} if envelope.saga_id else {}),
+        },
+    ):
+        inject_context(headers)
     session.add(
         OutboxMessage(
             message_id=envelope.message_id,
@@ -57,7 +75,7 @@ def _enqueue(session: AsyncSession, topic: str, key: str | None, envelope: Envel
             type=envelope.type,
             kind=envelope.kind.value,
             value=envelope.model_dump(mode="json"),
-            headers=envelope.header_dict(),
+            headers=headers,
         )
     )
     return envelope
