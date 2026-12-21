@@ -10,6 +10,8 @@ dependencies = [
     "consumer-service",
     "restaurant-service",
     "order-service",
+    "kitchen-service",
+    "accounting-service",
 ]
 
 [dependency-groups]
@@ -31,6 +33,8 @@ members = [
     "services/consumer",
     "services/restaurant",
     "services/order",
+    "services/kitchen",
+    "services/accounting",
 ]
 
 [tool.uv.sources]
@@ -39,6 +43,8 @@ auth-service = { workspace = true }
 consumer-service = { workspace = true }
 restaurant-service = { workspace = true }
 order-service = { workspace = true }
+kitchen-service = { workspace = true }
+accounting-service = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["libs", "services"]

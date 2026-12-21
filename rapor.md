@@ -135,6 +135,18 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K82 | Sipariş, satırları ve `OrderCreated` **tek transaction'da** yazılır (outbox, key = orderId). Saga başlatma Aşama 8'de aynı transaction'a eklenecek. | Event'i saga ile birlikte Aşama 8'de eklemek | Order History (Aşama 10) bu event'i şimdiden alabilir; Aşama 8 yalnızca saga'yı ekler. |
 | K83 | Başka müşterinin siparişi istendiğinde **404** döner (403 değil). | 403 | Siparişin var olup olmadığı dışarıya sızdırılmaz. |
 
+### 1.9 Aşama 7 – Kitchen ve Accounting servisleri
+
+| # | Karar | Değerlendirilen alternatifler | Gerekçe |
+|---|---|---|---|
+| K84 | **Ticket id = order id**; ödeme kaydının anahtarı da order id | Ticket'a ayrı UUID, order_id ayrı alan | Kitaptaki FTGO ile aynı. `CreateTicket` tekrar gelirse doğal olarak tek ticket kalır; Delivery ve Order History eşleştirme tablosu tutmaz. |
+| K85 | Restoran kabulde **mutlak hazır olma saati** girer (`ready_by`, saat dilimli ISO). Gelecekte ve en fazla 24 saat sonra olmalı. | Hazırlama süresi (dakika) | R3 hikâyesine birebir uyar ("hazır olacağı saati belirterek"). Saat dilimi zorunlu tutularak yanlış yorum engellenir. |
+| K86 | Komutlar ve restoran işlemleri **iş seviyesinde idempotent**: ticket eylemin hedef durumundaysa değişiklik yapılmaz, SUCCESS döner, event ikinci kez yayınlanmaz. `AuthorizeCard` sonucu kalıcıdır; tekrar gelen komut yeniden karar vermez. | Sadece `processed_messages`'a güvenmek | Saga bir adımı yeniden denerse ya da restoran çift tıklarsa hata ya da çift event oluşmaz. Ödeme kararı bir kez verilir. |
+| K87 | Semantic lock'un uygulanması: ticket'ı değiştiren her işlem (saga komutları ve restoranın kabulü) satırı **`SELECT ... FOR UPDATE`** ile kilitler. `CANCEL_PENDING` ticket kabul edilemez (409), kabul edilmiş ticket iptal edilemez (`TICKET_ALREADY_ACCEPTED`). | Kilitsiz okuma-yazma | Kabul ile iptal aynı anda gelirse yalnızca biri kazanır (S6). Yarış testiyle doğrulandı. |
+| K88 | **Retriable adımlar başarısız olmaz:** `ReverseAuthorization` kayıt yoksa ya da zaten geri alınmışsa da SUCCESS döner. | Kayıt yoksa FAILURE | Kitap (Böl. 4.1): pivot sonrası adımlar her zaman tamamlanabilmeli; aksi halde saga takılır. |
+| K89 | Saga sürerken (`CREATE_PENDING`) ve saga'da reddedilen (`CREATE_REJECTED`) ticket'lar restorana **gösterilmez**; varsayılan liste aktif durumlardır (`AWAITING_ACCEPTANCE` → `READY_FOR_PICKUP`). | Tüm ticket'ları göstermek | Restoran yalnızca ödemesi onaylanmış siparişleri görür; kartı reddedilen sipariş mutfağa hiç düşmez. |
+| K90 | Kitchen, restoran sahipliğini `RestaurantCreated`'dan **kopya** olarak tutar; kopyada olmayan restoran için `CreateTicket` `RESTAURANT_NOT_FOUND` ile başarısız olur. | Ticket'ı sahiplik kontrolü olmadan açmak | Ticket hiçbir restoran kullanıcısına ait olmadan açılmaz. Bedeli: kopyalar arasında gecikme olursa çok yeni bir restoranın ilk siparişi reddedilebilir (pratikte restoran sipariş almadan önce dakikalar geçer). |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -154,6 +166,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S11 | 4 | Tarayıcıda süresi dolmuş token kalırsa, onu taşıyan her istek (login dahil) gateway'de 401 alır. | Doğru davranış (bozuk token anonim sayılmamalı). Frontend (Aşama 13) 401 alınca token'ı silecek, login isteğine token eklemeyecek. |
 | S12 | 5 | Testler bir hata yakaladı: yeni oluşturulan ya da düzenlenen menü, isme göre değil ekleme sırasına göre dönüyordu ve fiyatlar girildiği gibi (`25`, `25.00` yerine) çıkıyordu. Nesneler flush'tan sonra DB'den yeniden okunmadığı için ilişkinin `order_by` ayarı ve `NUMERIC(10,2)` yuvarlaması uygulanmıyordu. Sonuç olarak aynı restoranın cache'teki ve DB'deki hali farklı olabilirdi. | Fiyat girişte 2 haneye yuvarlanır; menü çıktıda ve event'te her zaman isme göre sıralanır. |
 | S13 | 6 | Aynı `Idempotency-Key` ile eşzamanlı iki istekte unique ihlali `commit`'te değil, satırın yazıldığı `flush`'ta oluşur (ikinci transaction, ilki commit edilene kadar unique index'te bekler, sonra hata alır). Hata yalnızca commit etrafında yakalansaydı ikinci istek 500 dönerdi. | `try` bloğu flush + outbox + commit'i birlikte kapsar; hata gelirse rollback yapılır ve kazanan sipariş 200 ile döner. 5 eşzamanlı istekle test edildi (tek sipariş, tek event). |
+| S14 | 7 | Yeni açılan Kitchen servisi, tüm `RestaurantCreated` geçmişini Kafka'dan (`earliest`) okuyarak sahiplik kopyasını kendisi kurdu; önceden açılmış restoranlar için ek işlem gerekmedi. Ancak Kafka'nın saklama süresi dolarsa yeni bir servis eski event'leri göremez. | Şimdilik sorun yok (Kafka varsayılan saklama 7 gün). Raporda sınır olarak belirtilecek; çözüm: log compaction ya da kopyayı ilk açılışta API'den doldurma. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -184,6 +197,9 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - Restaurant aggregate'i (Restaurant + MenuItem) ve tam menü değiştirme kuralları (K72).
 - Order aggregate'i (Order + OrderLineItem), durum makinesi ve geçiş tablosu (K78); sipariş kuralları (K79); menü kopyası (K80). Kaynak: `services/order/src/order_service/domain.py`, `models.py`.
 - Idempotency-Key akışı (K81): bir sequence diyagramı (ilk istek 201, tekrar 200) eklenebilir.
+- Ticket aggregate'i ve durum makinesi (K84–K89), saga komutlarının cevap tablosu (docs/messaging.md). Kaynak: `services/kitchen/src/kitchen_service/`.
+- Accounting: yetkilendirme simülasyonu, kalıcı karar ve retriable geri alma (K86, K88). Kaynak: `services/accounting/src/accounting_service/`.
+- Semantic lock'un DB seviyesinde nasıl sağlandığı (K87): kabul ile iptalin yarışı için bir sequence diyagramı.
 - Kimlik (Aşama 4): `User` modeli, JWT içeriği (`sub`, `role`, `exp`), `fd_common.security` (`get_current_user`, `require_roles`). Kaynak: `services/auth/`, `libs/common/src/fd_common/security.py`.
 
 ### 3.4 Mimari tasarım

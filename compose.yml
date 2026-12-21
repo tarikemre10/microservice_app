@@ -123,6 +123,46 @@ services:
       - traefik.http.routers.order.middlewares=fd-auth@docker
       - traefik.http.services.order.loadbalancer.server.port=8000
 
+  kitchen:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: kitchen
+    environment:
+      SERVICE_NAME: kitchen
+      API_PREFIX: /api/kitchen
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DATABASE_URL: postgresql+asyncpg://kitchen:${KITCHEN_DB_PASSWORD:?Variable not set}@postgres:5432/kitchen
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.kitchen.rule=PathPrefix(`/api/kitchen`)
+      - traefik.http.routers.kitchen.entrypoints=http
+      - traefik.http.routers.kitchen.middlewares=fd-auth@docker
+      - traefik.http.services.kitchen.loadbalancer.server.port=8000
+
+  accounting:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: accounting
+    environment:
+      SERVICE_NAME: accounting
+      API_PREFIX: /api/accounting
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DATABASE_URL: postgresql+asyncpg://accounting:${ACCOUNTING_DB_PASSWORD:?Variable not set}@postgres:5432/accounting
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.accounting.rule=PathPrefix(`/api/accounting`)
+      - traefik.http.routers.accounting.entrypoints=http
+      - traefik.http.routers.accounting.middlewares=fd-auth@docker
+      - traefik.http.services.accounting.loadbalancer.server.port=8000
+
   # -------------------------------------------------------------- altyapı
 
 

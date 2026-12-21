@@ -76,8 +76,14 @@ Sadece restoran kabul etmeden önce iptal edilebilir. Kitaptaki *semantic lock* 
 | Komut | Payload | Cevap (FAILURE nedeni) |
 |---|---|---|
 | `VerifyConsumer` | consumerId, orderId | `CONSUMER_NOT_FOUND` (profil yok), `CONSUMER_SUSPENDED` (askıda) |
+| `CreateTicket` | orderId, restaurantId, lineItems (menuItemId, name, quantity) | `RESTAURANT_NOT_FOUND`. SUCCESS cevabı `ticketId` taşır (= orderId). |
+| `ApproveTicket` / `RejectTicket` | orderId | `TICKET_NOT_FOUND`, `INVALID_TICKET_STATE` |
+| `BeginCancelTicket` | orderId | `TICKET_ALREADY_ACCEPTED` (restoran kabul etmiş, pivot), `INVALID_TICKET_STATE` |
+| `ConfirmCancelTicket` | orderId | `TICKET_NOT_FOUND`, `INVALID_TICKET_STATE` |
+| `AuthorizeCard` | orderId, consumerId, amount, cardLast4 | `CARD_DECLINED` (sonu 0002 olan kart) |
+| `ReverseAuthorization` | orderId | – (hiç başarısız olmaz) |
 
-Cevap türü `<Komut>Reply` olur (örn. `VerifyConsumerReply`), `outcome` SUCCESS/FAILURE, `saga_id` komuttakiyle aynıdır. Para alanları event'lerde ondalık metindir (`"125.50"`).
+Ticket zaten komutun hedef durumundaysa (komut tekrar geldi) değişiklik yapılmaz, SUCCESS döner. Cevap türü `<Komut>Reply` olur (örn. `VerifyConsumerReply`), `outcome` SUCCESS/FAILURE, `saga_id` komuttakiyle aynıdır. Para alanları event'lerde ondalık metindir (`"125.50"`).
 
 ## 5. Event kataloğu
 
