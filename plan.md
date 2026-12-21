@@ -61,7 +61,7 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 - [x] **14. Restoran ve kurye ekranları:** Ticket kabul/hazır ve teslim al/teslim et akışları, sipariş durumunun canlı güncellenmesi (polling).
 
 ### Faz 5 – Test ve CI
-- [ ] **15. Uçtan uca testler + CI:** Compose üzerinde mutlu yol ve compensation senaryoları. GitHub Actions'ta lint, unit ve e2e testleri.
+- [x] **15. Uçtan uca testler + CI:** Compose üzerinde mutlu yol ve compensation senaryoları. GitHub Actions'ta lint, unit ve e2e testleri.
 
 ### Faz 6 – Teslim
 - [ ] **16. README ve temiz kurulum:** Kurulum/çalıştırma rehberi ve template'e kaynak gösterimi. Temiz klondan tek komutla ayağa kalktığı doğrulanır.

@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-test:
+    name: Lint ve unit testler
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: uv sync --all-packages
+      - run: npm ci
+        working-directory: frontend
+      - run: make lint
+      - run: make test
+
+  e2e:
+    name: Uçtan uca (compose)
+    needs: lint-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: uv sync --all-packages
+      - run: npm ci
+        working-directory: frontend
+      - name: .env üret (rastgele şifreler)
+        run: make env
+      - name: Yığını ayağa kaldır
+        run: docker compose up -d --build --wait
+      - name: Playwright tarayıcısı
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: E2E (API)
+        run: make e2e-api
+      - name: E2E (arayüz)
+        run: make e2e-ui
+      - name: Servis logları
+        if: failure()
+        run: docker compose logs --no-color > compose-logs.txt
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-artifacts
+          path: |
+            compose-logs.txt
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7
+      - name: Kapat
+        if: always()
+        run: docker compose down -v

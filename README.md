@@ -79,6 +79,19 @@ npm run lint       # biome
 
 `make lint` / `make test` Python ile birlikte frontend'i de kontrol eder.
 
+## Testler
+
+```bash
+make lint    # ruff + biome + tsc
+make test    # unit/servis testleri: pytest (Python) + vitest (frontend)
+make up      # e2e çalışan yığına karşı koşar
+make e2e     # uçtan uca: API senaryoları (pytest, tests/e2e) + arayüz testi (Playwright, frontend/e2e)
+```
+
+E2E testleri her koşuda kendi kullanıcılarını ve restoranını oluşturur, tekrar tekrar çalıştırılabilir. Seed kuryeleri koşu boyunca molaya alınır, sonra geri açılır. Arayüz testi ilk kez çalışacaksa tarayıcı gerekir: `cd frontend && npx playwright install chromium`.
+
+**CI:** `.github/workflows/ci.yml`. Her push'ta önce lint + unit testler, sonra temiz bir compose yığınında e2e koşar. Hata olursa servis logları ve Playwright raporu artifact olarak yüklenir.
+
 ## Ölçekleme
 ```bash
 docker compose up -d --scale order=2 --scale kitchen=2 --wait

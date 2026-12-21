@@ -234,6 +234,16 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K141 | Kullanıcı eylemlerinde 409 (ör. müşteri iptal ederken kabul: semantic lock; sıra dışı adım) **toast + listeyi tazeleme** ile gösterilir. Kurye "Teslim aldım" düğmesi restoran hazır demeden pasif (`ready_for_pickup`). | Hata sayfası | Eşzamanlı değişiklikler normal akışın parçası; kullanıcı güncel duruma döner. |
 | K142 | Frontend router'ı **`/api`'yi açıkça dışlar** (`PathPrefix(/) && !PathPrefix(/api)`). Arayüz, JSON olmayan 404/502/503/504 cevabını "Servise şu an ulaşılamıyor" diye gösterir. `make seed` başlamadan gateway üzerinden servislerin hazır olmasını bekler. | – | S30. |
 
+### 1.17 Aşama 15 – Uçtan uca testler ve CI
+
+| # | Karar | Alternatif | Gerekçe |
+|---|---|---|---|
+| K143 | E2E iki katmanlı: **senaryolar API düzeyinde** (pytest + httpx, `tests/e2e`, 10 test), **arayüz için tek duman testi** (Playwright, üç rol aynı anda, üç ayrı tarayıcı bağlamı). | Hepsi Playwright ile | API testleri hızlı (~25 sn) ve kesin: saga sonucunu, ödeme durumunu, ticket'ı ve okuma modelini ayrı ayrı doğrular. Arayüz testi ekranların bu akışı gerçekten yürüttüğünü gösterir (kullanıcı kararı). |
+| K144 | Test verisi **her koşuda üretilir**: benzersiz e-postalı restoran sahibi + restoran, müşteri, kurye. Profillerin ve restoran kopyalarının event'le oluşması beklenir. Seed'e bağımlılık yok. | Seed verisini kullanmak | Testler hem temiz (CI) hem kullanılan yığında çalışır, birbirini ve demo verisini bozmaz. Ölçüldü: aynı yığında 3 koşu art arda geçti. |
+| K145 | **Kurye izolasyonu:** atama "en uzun boşta olan müsait kurye" olduğu için seed kuryeleri koşu boyunca molaya alınır. Kabul edilen her sipariş test içinde teslim edilerek kapatılır, testin kuryesi sonunda molaya alınır. Başka bir müsait kurye teslimatı alırsa test bunu adıyla söyleyerek düşer. | Kuryeyi rastgele kabul etmek | Yarım kalan teslimat sonradan müsait olan ilk kuryeye gider ve sonraki koşuyu bozar (S31). Belirsiz bekleme yerine net hata mesajı. |
+| K146 | Eventual consistency için **`eventually()`**: koşul sağlanana kadar 0,3 sn arayla dener (varsayılan 30 sn), dolmazsa ne beklendiğini ve son durumu yazar. Sabit `sleep` yok. | Sabit bekleme süreleri | Hızlı makinede boşuna beklemez, yavaş CI'da erken düşmez. |
+| K147 | **CI** (GitHub Actions) iki job'dur: `lint-test` (uv + npm, `make lint`, `make test`) ve onu bekleyen `e2e`. E2E job'ı `make env` ile rastgele şifreli `.env` üretir, `docker compose up --build --wait` ile yığını kurar, `make e2e-api` ve `make e2e-ui` koşar. Hata olursa compose logları ve Playwright raporu artifact olur; her durumda `down -v`. | E2E'yi CI dışında tutmak | Mikroservis hatalarının çoğu entegrasyonda çıkar. CI, temiz bir klonun tek komutla ayağa kalktığını da her push'ta kanıtlar (Aşama 16'nın ön koşulu). |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -270,6 +280,9 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S28 | 13 | `npm install` "Cannot read properties of null (reading 'edgesOut')" ile çöktü. npm 10.9'un bağımlılık ağacı hatası; gerçek bir sürüm çakışması yok. | `.npmrc`'ye `legacy-peer-deps=true`; Docker build'de de aynı dosya kullanılıyor. |
 | S29 | 13 | Kurye satırı "Kurye: Kurye: Zeynep" görünüyordu: Order History `courier` alanını zaten etiketli metin olarak veriyor. | Arayüz alanı olduğu gibi gösteriyor (etiket tek yerde, okuma modelinde). |
 | S30 | 14 | `make up` sonrası hemen çalışan `make seed` çöktü. Sebep: servis yeniden başlarken Traefik o servisin router'ını kaldırıyor, `/api/auth/...` istekleri Aşama 13'te eklenen `PathPrefix(/)` router'ına düşüp nginx'ten **405 HTML** alıyordu. Servis kesintisinde istemciye yanıltıcı cevap. | Frontend router'ından `/api` dışlandı (artık gateway 404 döner), arayüz bu cevabı "servise ulaşılamıyor" diye gösterir, seed gateway'i bekler (K142). Auth yeniden başlatılarak doğrulandı: kesinti boyunca 404, sonra 422 (normal doğrulama hatası). |
+| S31 | 15 | Arayüz testi, API testlerinden kalan bir teslimatı aldı ("Teslim aldım" beklenmedik şekilde aktifti). Geç iptal ve iptal–kabul yarışı testlerinde restoran siparişi kabul ediyor, bu da teslimat planlıyordu; teslimat hiç tamamlanmadığı için sonradan müsait olan ilk kuryeye atandı. | Kabul edilen her sipariş test içinde teslim edilerek kapatılıyor (`finish_delivery`). Arayüz testi teslimatın kendi restoranına ait olduğunu kontrol ediyor (K145). |
+| S32 | 15 | Arayüz testinin kuryesi test sonunda müsait kalınca sonraki API koşusunda teslimatı o aldı. API testi "teslimat 'UI Kurye …' kuryesine gitti" mesajıyla düştü. | Her iki e2e katmanı da kendi kuryesini sonunda molaya alıyor. |
+| S33 | 15 | `pyproject.toml`'daki `--import-mode=importlib` test dizinini `sys.path`'e eklemediği için e2e yardımcı modülü import edilemedi. | Yardımcılar `tests/e2e/support.py`'de; `make e2e-api` pytest'i `--import-mode=prepend` ile çalıştırıyor. Unit testlerin ayarı değişmedi. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -338,11 +351,17 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - İzleme maliyeti: her istek ve mesaj span üretir (%100 örnekleme). Demo hacminde ihmal edilebilir; yüksek trafikte oranla ya da kuyruk tabanlı (tail-based) örnekleme gerekir. Uzun yaşayan sipariş trace'i (dakikalar süren teslimat) tek trace'te değil, istek başına ayrı trace'lerde görünür.
 - CQRS: okuma modeli birkaç yüz ms geriden gelir (S19); yazma tarafının (Order) cevabı ile müşterinin listesi bir an farklı olabilir. Karşılığında liste tek sorguyla, servisler arası join olmadan döner ve Order/Kitchen/Delivery kapalıyken bile okunabilir.
 
+**Test stratejisi**
+- Piramit: ~250 unit/servis testi (Python: domain durum makineleri, saga adımları ve compensation, consumer idempotency/DLQ, servis API'leri gerçek DB ile; frontend: sepet, biçimleme, saat seçimi, form şeması) → 10 API e2e senaryosu → 1 arayüz duman testi.
+- E2E kapsamı: mutlu yol (teslim edildi), kart reddi compensation'ı, kabul öncesi iptal (Cancel Order sagası), geç iptal reddi, iptal–kabul yarışında semantic lock, Idempotency-Key, minimum tutar, menü değişikliğinin Order kopyasına ulaşması, yetki ve header sahteciliği, CQRS listesi.
+- Otomatik teste girmeyenler (elle doğrulandı, §1.14): saga zaman aşımı (servis durdurmak gerekir), DLQ, `--scale` ile kopya durdurma, rate limit. Chaos testi (servisleri rastgele durdurma) bir iyileştirme önerisi.
+
 **İyileştirme önerileri** (kapsam dışı bırakılanlar)
 - Event sourcing (Böl. 6)
 - Kubernetes ile dağıtım, service mesh
 - Polling yerine Debezium CDC (transaction log tailing)
-- Consumer-driven contract testleri
+- Consumer-driven contract testleri (event şemaları için, ör. Pact)
+- E2E'de saga zaman aşımı ve servis kesintisi senaryoları (Testcontainers / chaos testi)
 - API composition / BFF
 - Revise Order sagası, kurye konum takibi, servis bölgesi kontrolü
 - Merkezi log toplama (Loki/ELK), Prometheus alarm kuralları (Alertmanager), Jaeger için kalıcı depolama, log ↔ trace bağlantısının Grafana'da kurulması

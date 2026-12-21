@@ -1,4 +1,4 @@
-.PHONY: env up down clean logs ps topics test lint format rebuild-order-history seed dlq consumer-groups
+.PHONY: env up down clean logs ps topics test lint format rebuild-order-history seed dlq consumer-groups e2e e2e-api e2e-ui
 
 test:
 	uv run pytest -q
@@ -8,6 +8,16 @@ lint:
 	uv run ruff check .
 	uv run ruff format --check .
 	cd frontend && npm run lint && npm run typecheck
+
+# Uçtan uca testler: çalışan yığına (make up) gateway üzerinden gider; kendi verisini üretir.
+# importlib kipi test dizinini sys.path'e eklemez; e2e yardımcı modülü (support.py) için prepend.
+e2e: e2e-api e2e-ui
+
+e2e-api:
+	uv run pytest tests/e2e -q -o addopts="--import-mode=prepend"
+
+e2e-ui:
+	cd frontend && npx playwright test
 
 format:
 	uv run ruff check --fix .
