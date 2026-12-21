@@ -17,8 +17,8 @@ make clean   # verilerle birlikte sil
 
 | Araç | Adres |
 |---|---|
-| API Gateway (Traefik) | http://localhost/api/... |
-| Traefik paneli | http://localhost:8090 |
+| API Gateway (Traefik) | http://localhost:8085/api/... |
+| Traefik paneli | http://localhost:8095 |
 | Kafka UI | http://localhost:8081 |
 | Jaeger | http://localhost:16686 |
 | PostgreSQL / MongoDB / Redis | localhost:15432 / 27017 / 6379 |
