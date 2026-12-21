@@ -100,8 +100,28 @@ async def until_ok(call, attempts: int = 30) -> httpx.Response:
     return response
 
 
+SERVICES = ("auth", "restaurants", "consumers", "delivery")
+
+
+async def wait_for_gateway(client: httpx.AsyncClient, limit_seconds: float = 60) -> None:
+    """`make up`'tan hemen sonra Traefik servisleri health check'le havuza almış olmayabilir."""
+    deadline = asyncio.get_running_loop().time() + limit_seconds
+    for service in SERVICES:
+        while True:
+            try:
+                response = await client.get(f"/{service}/health/ready")
+                if response.status_code == 200:
+                    break
+            except httpx.TransportError:
+                pass
+            if asyncio.get_running_loop().time() > deadline:
+                sys.exit(f"gateway üzerinden {service} servisine ulaşılamadı")
+            await asyncio.sleep(1)
+
+
 async def main() -> None:
     async with httpx.AsyncClient(base_url=GATEWAY, timeout=10) as client:
+        await wait_for_gateway(client)
         print("Restoranlar")
         for r in RESTAURANTS:
             email, owner = r["owner"]

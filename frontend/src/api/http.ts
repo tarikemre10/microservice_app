@@ -50,6 +50,9 @@ export function errorMessage(status: number, body: unknown): string {
       ? `${String(field)}: ${first.msg}`
       : (first.msg ?? "Geçersiz istek.")
   }
+  // Gövde JSON değilse cevap servisten değil gateway'den gelmiştir: servis kapalı/yeniden başlıyor.
+  if (body === null && [404, 502, 503, 504].includes(status))
+    return "Servise şu an ulaşılamıyor, lütfen biraz sonra tekrar deneyin."
   if (status >= 500) return "Sunucuda bir hata oluştu, lütfen tekrar deneyin."
   return `İstek başarısız (${status}).`
 }

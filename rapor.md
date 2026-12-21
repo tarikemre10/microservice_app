@@ -224,6 +224,16 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | K136 | Durum takibi **polling** (TanStack Query `refetchInterval`, 3 sn); sipariş son duruma (DELIVERED/REJECTED/CANCELLED) gelince durur. Detay okuma modelinden (Order History), iptal düğmesi ve iptal reddi nedeni Order servisinden okunur. Okuma modeli geriden geldiği için ilk 404'ler "Sipariş işleniyor…" gösterilip 1 sn arayla yeniden denenir. | WebSocket / SSE | Ek altyapı ve gateway ayarı gerekmez; 3 sn gecikme sipariş takibi için yeterli. Eventual consistency arayüzde açıkça ele alındı (S19). |
 | K137 | **Rol koruması** rota düzeyinde (`beforeLoad`): `me` sorgusu önbellekten okunur, rol uymazsa kullanıcı kendi ana sayfasına gider (müşteri `/restaurants`, restoran `/kitchen`, kurye `/courier`). Sidebar menüsü role göre. | Yalnızca menüyü gizlemek | Doğrudan URL ile de girilemez. Asıl yetki kontrolü yine serviste (X-User-Role). |
 
+### 1.16 Aşama 14 – Restoran ve kurye ekranları
+
+| # | Karar | Alternatif | Gerekçe |
+|---|---|---|---|
+| K138 | Hazır olma saati **saat seçiciyle** (`<input type="time">`, varsayılan şimdi + 30 dk, 5 dk'ya yuvarlı) girilir, arayüzde mutlak zamana çevrilir (`lib/time.ts`). Geçmiş saat (12 saatten yakın) hata verir ve düğme pasif olur; daha gerideki bir saat ertesi güne sayılır, böylece sonuç hep 24 saat içindedir. Son kontrol backend'de (422). | Dakika düğmeleri (15/30/45/60) | Restoran gerçek bir saat taahhüt eder; API zaten mutlak saat istiyor (K-Aşama 7, kullanıcı kararı). Kural saf fonksiyonda, testli. |
+| K139 | Mutfak ve kurye ekranları da **3 sn polling**. Yeni kabul bekleyen ticket ve yeni atanan teslimat için toast bildirimi; ilk yüklemede bildirim yok. | WebSocket / SSE | K136 ile aynı gerekçe. Bildirim, önceki sorgu sonucuyla farkı alarak istemcide üretilir; sunucuya ek yük yok. |
+| K140 | **Restoranım** sayfası: restoran yoksa oluşturma formu, varsa bilgiler salt okunur ve menü aynı satır düzenleyicisiyle değiştirilir (id korunur → `PUT menu`). Form doğrulaması backend kurallarıyla aynı (`menuSchema.ts`, tekrar eden ad, fiyat > 0, en az 1 ürün; "45,50" kabul). | Restoran yalnızca seed ile | Yeni kayıt olan restoran sahibi uçtan uca kullanabilir (kullanıcı kararı). Restoran bilgisi değişikliği için backend'de uç yok; kapsam dışı. |
+| K141 | Kullanıcı eylemlerinde 409 (ör. müşteri iptal ederken kabul: semantic lock; sıra dışı adım) **toast + listeyi tazeleme** ile gösterilir. Kurye "Teslim aldım" düğmesi restoran hazır demeden pasif (`ready_for_pickup`). | Hata sayfası | Eşzamanlı değişiklikler normal akışın parçası; kullanıcı güncel duruma döner. |
+| K142 | Frontend router'ı **`/api`'yi açıkça dışlar** (`PathPrefix(/) && !PathPrefix(/api)`). Arayüz, JSON olmayan 404/502/503/504 cevabını "Servise şu an ulaşılamıyor" diye gösterir. `make seed` başlamadan gateway üzerinden servislerin hazır olmasını bekler. | – | S30. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -259,6 +269,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | S27 | 12 | Postgres yeniden başlarken `GET /api/orders/{id}` birkaç kez 500 döndü. | Mesaj tarafı doğru çalıştı (geçici hata → bekleme, sipariş tamamlandı). HTTP tarafında DB yokken 500 yerine 503 + `Retry-After` dönmek iyileştirme önerisi. |
 | S28 | 13 | `npm install` "Cannot read properties of null (reading 'edgesOut')" ile çöktü. npm 10.9'un bağımlılık ağacı hatası; gerçek bir sürüm çakışması yok. | `.npmrc`'ye `legacy-peer-deps=true`; Docker build'de de aynı dosya kullanılıyor. |
 | S29 | 13 | Kurye satırı "Kurye: Kurye: Zeynep" görünüyordu: Order History `courier` alanını zaten etiketli metin olarak veriyor. | Arayüz alanı olduğu gibi gösteriyor (etiket tek yerde, okuma modelinde). |
+| S30 | 14 | `make up` sonrası hemen çalışan `make seed` çöktü. Sebep: servis yeniden başlarken Traefik o servisin router'ını kaldırıyor, `/api/auth/...` istekleri Aşama 13'te eklenen `PathPrefix(/)` router'ına düşüp nginx'ten **405 HTML** alıyordu. Servis kesintisinde istemciye yanıltıcı cevap. | Frontend router'ından `/api` dışlandı (artık gateway 404 döner), arayüz bu cevabı "servise ulaşılamıyor" diye gösterir, seed gateway'i bekler (K142). Auth yeniden başlatılarak doğrulandı: kesinti boyunca 404, sonra 422 (normal doğrulama hatası). |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -360,6 +371,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 - `--scale order=2`: Traefik'te iki server, sipariş akarken bir kopyayı durdurmak → hata yok.
 - Login'e hızlı istek → 429.
 - `make seed` ile hazır demo verisi.
+- **Üç rol yan yana** (üç pencere): müşteri sipariş verir → mutfakta "Yeni sipariş" bildirimi, saat seçip kabul → kuryeye teslimat atanır ("Teslim aldım" pasif) → restoran hazırlıyor/hazır → kurye teslim alır/eder → müşteri ekranında durum ve zaman çizelgesi kendiliğinden ilerler. Ayrıca yeni restoran sahibinin kayıt olup restoranını ve menüsünü oluşturması, fiyat değişikliğinin müşteri menüsüne yansıması.
 - Arayüz (http://localhost:8085): ayse@example.com ile giriş → restoran → sepete ürün → sipariş → detayda durumun kendiliğinden ilerlemesi ve zaman çizelgesi; `…0002` kartla "Reddedildi – Kart reddedildi"; "İptal et"; Pide Salonu'nda minimum tutar uyarısı; restoran hesabıyla girişte `/kitchen`'a yönlendirme.
 - Jaeger'da bir siparişin tüm servislerdeki izi (tek trace, gateway'den order-history'ye); loglarda aynı `request_id` ve `trace_id`.
 - Grafana panosu: siparişler verilirken istek/sn, p95 gecikme ve Kafka mesaj grafiklerinin hareketi; Prometheus Targets sayfası.

@@ -57,7 +57,15 @@ Kart numarası `...0002` ile biterse ödeme reddedilir (compensation senaryosu).
 - Ayrıntı: [docs/messaging.md §8](docs/messaging.md).
 
 ## Arayüz
-Müşteri ekranları: restoranlar → menü → sepet → sipariş → siparişlerim (durum 3 sn'de bir kendiliğinden yenilenir, zaman çizelgesi, iptal). Restoran (`/kitchen`) ve kurye (`/courier`) ekranları Aşama 14'te.
+Her rol giriş yapınca kendi ekranına gider; ekranlar 3 sn'de bir kendiliğinden yenilenir.
+
+| Rol | Ekranlar |
+|---|---|
+| Müşteri | Restoranlar → menü → sepet → sipariş; Siparişlerim (durum, zaman çizelgesi, iptal) |
+| Restoran | **Mutfak:** gelen siparişi hazır olma saatiyle kabul et → hazırlamaya başla → hazır; geçmiş. **Restoranım:** restoran yoksa oluştur, varsa menüyü düzenle |
+| Kurye | Müsait ol / molaya çık; atanan teslimatı teslim al (restoran hazır deyince) → teslim et; geçmiş |
+
+Üç rolü aynı anda denemek için üç ayrı tarayıcı penceresi (ya da gizli pencere) kullanın: ayse@example.com, kebap@example.com, zeynep.kurye@example.com. Teslimat, restoran siparişi kabul edince planlanır ve en uzun süredir boşta olan müsait kuryeye atanır.
 
 Geliştirme (yığın `make up` ile çalışırken, API istekleri Vite proxy'siyle gateway'e gider):
 

@@ -60,3 +60,39 @@ const EVENTS: Record<string, string> = {
 }
 
 export const eventLabel = (type: string) => EVENTS[type] ?? type
+
+const clockFormatter = new Intl.DateTimeFormat("tr-TR", {
+  hour: "2-digit",
+  minute: "2-digit",
+})
+
+/** Saat:dakika ("19:30"); hazır olma saati gibi dakika hassasiyetli alanlar için. */
+export const formatClock = (iso: string | null | undefined) =>
+  iso ? clockFormatter.format(new Date(iso)) : "–"
+
+const TICKET_STATES: Record<string, [string, StatusTone]> = {
+  AWAITING_ACCEPTANCE: ["Onay bekliyor", "pending"],
+  ACCEPTED: ["Kabul edildi", "active"],
+  PREPARING: ["Hazırlanıyor", "active"],
+  READY_FOR_PICKUP: ["Hazır, kurye bekleniyor", "active"],
+  PICKED_UP: ["Kurye aldı", "success"],
+  CANCEL_PENDING: ["İptal ediliyor", "failed"],
+  CANCELLED: ["İptal edildi", "failed"],
+}
+
+const DELIVERY_STATES: Record<string, [string, StatusTone]> = {
+  WAITING_FOR_COURIER: ["Kurye bekleniyor", "pending"],
+  COURIER_ASSIGNED: ["Restorana git", "active"],
+  PICKED_UP: ["Yolda", "active"],
+  DELIVERED: ["Teslim edildi", "success"],
+}
+
+const badge = (map: Record<string, [string, StatusTone]>, code: string) => {
+  const [label, tone] = map[code] ?? [code, "pending" as const]
+  return { code, label, tone }
+}
+
+/** Ticket durumu → rozet (etiket + renk tonu). */
+export const ticketBadge = (code: string) => badge(TICKET_STATES, code)
+/** Teslimat durumu → rozet (etiket + renk tonu). */
+export const deliveryBadge = (code: string) => badge(DELIVERY_STATES, code)

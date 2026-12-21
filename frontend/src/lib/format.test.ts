@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { eventLabel, isFinalStatus, reasonLabel, statusTone } from "./format"
+import {
+  deliveryBadge,
+  eventLabel,
+  isFinalStatus,
+  reasonLabel,
+  statusTone,
+  ticketBadge,
+} from "./format"
 import { formatMoney, toCents } from "./money"
 import { canVisit, homeFor } from "./roles"
 
@@ -48,5 +55,22 @@ describe("roles", () => {
     expect(homeFor("restaurant")).toBe("/kitchen")
     expect(homeFor("courier")).toBe("/courier")
     expect(canVisit("courier", ["customer"])).toBe(false)
+  })
+})
+
+describe("ticket ve teslimat rozetleri", () => {
+  it("Türkçe etiket ve renk tonu verir", () => {
+    expect(ticketBadge("AWAITING_ACCEPTANCE")).toEqual({
+      code: "AWAITING_ACCEPTANCE",
+      label: "Onay bekliyor",
+      tone: "pending",
+    })
+    expect(ticketBadge("CANCELLED").tone).toBe("failed")
+    expect(ticketBadge("PICKED_UP").tone).toBe("success")
+    expect(deliveryBadge("PICKED_UP").label).toBe("Yolda")
+    expect(deliveryBadge("DELIVERED").tone).toBe("success")
+  })
+  it("bilinmeyen kod olduğu gibi gösterilir", () => {
+    expect(ticketBadge("NEW_STATE").label).toBe("NEW_STATE")
   })
 })

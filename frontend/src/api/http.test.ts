@@ -38,7 +38,7 @@ describe("errorMessage", () => {
       }),
     ).toBe("card_number: geçersiz")
     expect(errorMessage(429, null)).toContain("Çok fazla istek")
-    expect(errorMessage(502, null)).toContain("Sunucuda")
+    expect(errorMessage(500, null)).toContain("Sunucuda")
   })
 })
 
@@ -97,5 +97,17 @@ describe("api", () => {
     const error = await api("/auth/register", { body: {} }).catch((e) => e)
     expect(error).toBeInstanceOf(ApiError)
     expect(error.message).toBe("Bu e-posta zaten kayıtlı.")
+  })
+})
+
+describe("gateway cevapları", () => {
+  it("JSON olmayan 404/503 servise ulaşılamadığını söyler", () => {
+    expect(errorMessage(503, null)).toMatch(/ulaşılamıyor/)
+    expect(errorMessage(404, null)).toMatch(/ulaşılamıyor/)
+  })
+  it("servisin kendi 404'ü (detail) olduğu gibi kalır", () => {
+    expect(errorMessage(404, { detail: "Ticket bulunamadı." })).toBe(
+      "Ticket bulunamadı.",
+    )
   })
 })

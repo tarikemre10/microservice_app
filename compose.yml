@@ -250,8 +250,9 @@ services:
       - traefik.http.services.order-history.loadbalancer.healthcheck.interval=2s
       - traefik.http.services.order-history.loadbalancer.healthcheck.timeout=1s
 
-  # Arayüz (React, nginx). API ile aynı adresten sunulur: CORS gerekmez. Öncelik 1 olduğu için
-  # /api/... router'ları her zaman önce eşleşir; geri kalan her yol buraya düşer.
+  # Arayüz (React, nginx). API ile aynı adresten sunulur: CORS gerekmez. /api hariç her yol
+  # buraya gelir. /api açıkça dışlanır: kapalı bir servisin router'ı Traefik'ten kalkınca
+  # istekleri nginx'e düşüp 405 HTML almasın, gateway 404 dönsün (S30).
   frontend:
     restart: unless-stopped
     build:
@@ -268,7 +269,7 @@ services:
           memory: 64m
     labels:
       - traefik.enable=true
-      - traefik.http.routers.frontend.rule=PathPrefix(`/`)
+      - traefik.http.routers.frontend.rule=PathPrefix(`/`) && !PathPrefix(`/api`)
       - traefik.http.routers.frontend.priority=1
       - traefik.http.routers.frontend.entrypoints=http
       - traefik.http.routers.frontend.middlewares=fd-ratelimit@file

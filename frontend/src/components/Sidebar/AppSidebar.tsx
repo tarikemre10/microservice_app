@@ -1,4 +1,11 @@
-import { Bike, ChefHat, ClipboardList, ShoppingCart, Store } from "lucide-react"
+import {
+  Bike,
+  ChefHat,
+  ClipboardList,
+  NotebookPen,
+  ShoppingCart,
+  Store,
+} from "lucide-react"
 
 import type { Role } from "@/api/auth"
 import { SidebarAppearance } from "@/components/Common/Appearance"
@@ -21,7 +28,10 @@ const MENU: Record<Role, Item[]> = {
     { icon: ShoppingCart, title: "Sepet", path: "/cart" },
     { icon: ClipboardList, title: "Siparişlerim", path: "/orders" },
   ],
-  restaurant: [{ icon: ChefHat, title: "Mutfak", path: "/kitchen" }],
+  restaurant: [
+    { icon: ChefHat, title: "Mutfak", path: "/kitchen" },
+    { icon: NotebookPen, title: "Restoranım", path: "/my-restaurant" },
+  ],
   courier: [{ icon: Bike, title: "Teslimatlar", path: "/courier" }],
 }
 

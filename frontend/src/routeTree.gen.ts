@@ -13,10 +13,13 @@ import { Route as LayoutRouteImport } from './routes/_layout'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
+import { Route as LayoutCourierRouteImport } from './routes/_layout/_courier'
 import { Route as LayoutCustomerRouteImport } from './routes/_layout/_customer'
-import { Route as LayoutCourierRouteImport } from './routes/_layout/courier'
-import { Route as LayoutKitchenRouteImport } from './routes/_layout/kitchen'
+import { Route as LayoutRestaurantRouteImport } from './routes/_layout/_restaurant'
+import { Route as LayoutCourierCourierRouteImport } from './routes/_layout/_courier/courier'
 import { Route as LayoutCustomerCartRouteImport } from './routes/_layout/_customer/cart'
+import { Route as LayoutRestaurantKitchenRouteImport } from './routes/_layout/_restaurant/kitchen'
+import { Route as LayoutRestaurantMyRestaurantRouteImport } from './routes/_layout/_restaurant/my-restaurant'
 import { Route as LayoutCustomerOrdersIndexRouteImport } from './routes/_layout/_customer/orders.index'
 import { Route as LayoutCustomerOrdersOrderIdRouteImport } from './routes/_layout/_customer/orders.$orderId'
 import { Route as LayoutCustomerRestaurantsIndexRouteImport } from './routes/_layout/_customer/restaurants.index'
@@ -41,25 +44,39 @@ const LayoutIndexRoute = LayoutIndexRouteImport.update({
   path: '/',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutCourierRoute = LayoutCourierRouteImport.update({
+  id: '/_courier',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutCustomerRoute = LayoutCustomerRouteImport.update({
   id: '/_customer',
   getParentRoute: () => LayoutRoute,
 } as any)
-const LayoutCourierRoute = LayoutCourierRouteImport.update({
-  id: '/courier',
-  path: '/courier',
+const LayoutRestaurantRoute = LayoutRestaurantRouteImport.update({
+  id: '/_restaurant',
   getParentRoute: () => LayoutRoute,
 } as any)
-const LayoutKitchenRoute = LayoutKitchenRouteImport.update({
-  id: '/kitchen',
-  path: '/kitchen',
-  getParentRoute: () => LayoutRoute,
+const LayoutCourierCourierRoute = LayoutCourierCourierRouteImport.update({
+  id: '/courier',
+  path: '/courier',
+  getParentRoute: () => LayoutCourierRoute,
 } as any)
 const LayoutCustomerCartRoute = LayoutCustomerCartRouteImport.update({
   id: '/cart',
   path: '/cart',
   getParentRoute: () => LayoutCustomerRoute,
 } as any)
+const LayoutRestaurantKitchenRoute = LayoutRestaurantKitchenRouteImport.update({
+  id: '/kitchen',
+  path: '/kitchen',
+  getParentRoute: () => LayoutRestaurantRoute,
+} as any)
+const LayoutRestaurantMyRestaurantRoute =
+  LayoutRestaurantMyRestaurantRouteImport.update({
+    id: '/my-restaurant',
+    path: '/my-restaurant',
+    getParentRoute: () => LayoutRestaurantRoute,
+  } as any)
 const LayoutCustomerOrdersIndexRoute =
   LayoutCustomerOrdersIndexRouteImport.update({
     id: '/orders/',
@@ -89,9 +106,10 @@ export interface FileRoutesByFullPath {
   '/': typeof LayoutIndexRoute
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
-  '/courier': typeof LayoutCourierRoute
-  '/kitchen': typeof LayoutKitchenRoute
+  '/courier': typeof LayoutCourierCourierRoute
   '/cart': typeof LayoutCustomerCartRoute
+  '/kitchen': typeof LayoutRestaurantKitchenRoute
+  '/my-restaurant': typeof LayoutRestaurantMyRestaurantRoute
   '/orders/$orderId': typeof LayoutCustomerOrdersOrderIdRoute
   '/restaurants/$restaurantId': typeof LayoutCustomerRestaurantsRestaurantIdRoute
   '/orders/': typeof LayoutCustomerOrdersIndexRoute
@@ -101,9 +119,10 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
   '/': typeof LayoutIndexRoute
-  '/courier': typeof LayoutCourierRoute
-  '/kitchen': typeof LayoutKitchenRoute
+  '/courier': typeof LayoutCourierCourierRoute
   '/cart': typeof LayoutCustomerCartRoute
+  '/kitchen': typeof LayoutRestaurantKitchenRoute
+  '/my-restaurant': typeof LayoutRestaurantMyRestaurantRoute
   '/orders/$orderId': typeof LayoutCustomerOrdersOrderIdRoute
   '/restaurants/$restaurantId': typeof LayoutCustomerRestaurantsRestaurantIdRoute
   '/orders': typeof LayoutCustomerOrdersIndexRoute
@@ -114,11 +133,14 @@ export interface FileRoutesById {
   '/_layout': typeof LayoutRouteWithChildren
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
+  '/_layout/_courier': typeof LayoutCourierRouteWithChildren
   '/_layout/_customer': typeof LayoutCustomerRouteWithChildren
-  '/_layout/courier': typeof LayoutCourierRoute
-  '/_layout/kitchen': typeof LayoutKitchenRoute
+  '/_layout/_restaurant': typeof LayoutRestaurantRouteWithChildren
   '/_layout/': typeof LayoutIndexRoute
+  '/_layout/_courier/courier': typeof LayoutCourierCourierRoute
   '/_layout/_customer/cart': typeof LayoutCustomerCartRoute
+  '/_layout/_restaurant/kitchen': typeof LayoutRestaurantKitchenRoute
+  '/_layout/_restaurant/my-restaurant': typeof LayoutRestaurantMyRestaurantRoute
   '/_layout/_customer/orders/$orderId': typeof LayoutCustomerOrdersOrderIdRoute
   '/_layout/_customer/restaurants/$restaurantId': typeof LayoutCustomerRestaurantsRestaurantIdRoute
   '/_layout/_customer/orders/': typeof LayoutCustomerOrdersIndexRoute
@@ -131,8 +153,9 @@ export interface FileRouteTypes {
     | '/login'
     | '/signup'
     | '/courier'
-    | '/kitchen'
     | '/cart'
+    | '/kitchen'
+    | '/my-restaurant'
     | '/orders/$orderId'
     | '/restaurants/$restaurantId'
     | '/orders/'
@@ -143,8 +166,9 @@ export interface FileRouteTypes {
     | '/signup'
     | '/'
     | '/courier'
-    | '/kitchen'
     | '/cart'
+    | '/kitchen'
+    | '/my-restaurant'
     | '/orders/$orderId'
     | '/restaurants/$restaurantId'
     | '/orders'
@@ -154,11 +178,14 @@ export interface FileRouteTypes {
     | '/_layout'
     | '/login'
     | '/signup'
+    | '/_layout/_courier'
     | '/_layout/_customer'
-    | '/_layout/courier'
-    | '/_layout/kitchen'
+    | '/_layout/_restaurant'
     | '/_layout/'
+    | '/_layout/_courier/courier'
     | '/_layout/_customer/cart'
+    | '/_layout/_restaurant/kitchen'
+    | '/_layout/_restaurant/my-restaurant'
     | '/_layout/_customer/orders/$orderId'
     | '/_layout/_customer/restaurants/$restaurantId'
     | '/_layout/_customer/orders/'
@@ -201,6 +228,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutIndexRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/_courier': {
+      id: '/_layout/_courier'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof LayoutCourierRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/_customer': {
       id: '/_layout/_customer'
       path: ''
@@ -208,19 +242,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutCustomerRouteImport
       parentRoute: typeof LayoutRoute
     }
-    '/_layout/courier': {
-      id: '/_layout/courier'
-      path: '/courier'
-      fullPath: '/courier'
-      preLoaderRoute: typeof LayoutCourierRouteImport
+    '/_layout/_restaurant': {
+      id: '/_layout/_restaurant'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof LayoutRestaurantRouteImport
       parentRoute: typeof LayoutRoute
     }
-    '/_layout/kitchen': {
-      id: '/_layout/kitchen'
-      path: '/kitchen'
-      fullPath: '/kitchen'
-      preLoaderRoute: typeof LayoutKitchenRouteImport
-      parentRoute: typeof LayoutRoute
+    '/_layout/_courier/courier': {
+      id: '/_layout/_courier/courier'
+      path: '/courier'
+      fullPath: '/courier'
+      preLoaderRoute: typeof LayoutCourierCourierRouteImport
+      parentRoute: typeof LayoutCourierRoute
     }
     '/_layout/_customer/cart': {
       id: '/_layout/_customer/cart'
@@ -228,6 +262,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/cart'
       preLoaderRoute: typeof LayoutCustomerCartRouteImport
       parentRoute: typeof LayoutCustomerRoute
+    }
+    '/_layout/_restaurant/kitchen': {
+      id: '/_layout/_restaurant/kitchen'
+      path: '/kitchen'
+      fullPath: '/kitchen'
+      preLoaderRoute: typeof LayoutRestaurantKitchenRouteImport
+      parentRoute: typeof LayoutRestaurantRoute
+    }
+    '/_layout/_restaurant/my-restaurant': {
+      id: '/_layout/_restaurant/my-restaurant'
+      path: '/my-restaurant'
+      fullPath: '/my-restaurant'
+      preLoaderRoute: typeof LayoutRestaurantMyRestaurantRouteImport
+      parentRoute: typeof LayoutRestaurantRoute
     }
     '/_layout/_customer/orders/': {
       id: '/_layout/_customer/orders/'
@@ -260,6 +308,18 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface LayoutCourierRouteChildren {
+  LayoutCourierCourierRoute: typeof LayoutCourierCourierRoute
+}
+
+const LayoutCourierRouteChildren: LayoutCourierRouteChildren = {
+  LayoutCourierCourierRoute: LayoutCourierCourierRoute,
+}
+
+const LayoutCourierRouteWithChildren = LayoutCourierRoute._addFileChildren(
+  LayoutCourierRouteChildren,
+)
+
 interface LayoutCustomerRouteChildren {
   LayoutCustomerCartRoute: typeof LayoutCustomerCartRoute
   LayoutCustomerOrdersOrderIdRoute: typeof LayoutCustomerOrdersOrderIdRoute
@@ -281,17 +341,30 @@ const LayoutCustomerRouteWithChildren = LayoutCustomerRoute._addFileChildren(
   LayoutCustomerRouteChildren,
 )
 
+interface LayoutRestaurantRouteChildren {
+  LayoutRestaurantKitchenRoute: typeof LayoutRestaurantKitchenRoute
+  LayoutRestaurantMyRestaurantRoute: typeof LayoutRestaurantMyRestaurantRoute
+}
+
+const LayoutRestaurantRouteChildren: LayoutRestaurantRouteChildren = {
+  LayoutRestaurantKitchenRoute: LayoutRestaurantKitchenRoute,
+  LayoutRestaurantMyRestaurantRoute: LayoutRestaurantMyRestaurantRoute,
+}
+
+const LayoutRestaurantRouteWithChildren =
+  LayoutRestaurantRoute._addFileChildren(LayoutRestaurantRouteChildren)
+
 interface LayoutRouteChildren {
+  LayoutCourierRoute: typeof LayoutCourierRouteWithChildren
   LayoutCustomerRoute: typeof LayoutCustomerRouteWithChildren
-  LayoutCourierRoute: typeof LayoutCourierRoute
-  LayoutKitchenRoute: typeof LayoutKitchenRoute
+  LayoutRestaurantRoute: typeof LayoutRestaurantRouteWithChildren
   LayoutIndexRoute: typeof LayoutIndexRoute
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
+  LayoutCourierRoute: LayoutCourierRouteWithChildren,
   LayoutCustomerRoute: LayoutCustomerRouteWithChildren,
-  LayoutCourierRoute: LayoutCourierRoute,
-  LayoutKitchenRoute: LayoutKitchenRoute,
+  LayoutRestaurantRoute: LayoutRestaurantRouteWithChildren,
   LayoutIndexRoute: LayoutIndexRoute,
 }
 

@@ -58,7 +58,7 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 
 ### Faz 4 – Arayüz
 - [x] **13. Frontend temel + müşteri ekranları:** Template'in sadeleştirilmesi, login, rol bazlı yönlendirme. Restoran/menü, sepet, sipariş verme ve sipariş geçmişi ekranları.
-- [ ] **14. Restoran ve kurye ekranları:** Ticket kabul/hazır ve teslim al/teslim et akışları, sipariş durumunun canlı güncellenmesi (polling).
+- [x] **14. Restoran ve kurye ekranları:** Ticket kabul/hazır ve teslim al/teslim et akışları, sipariş durumunun canlı güncellenmesi (polling).
 
 ### Faz 5 – Test ve CI
 - [ ] **15. Uçtan uca testler + CI:** Compose üzerinde mutlu yol ve compensation senaryoları. GitHub Actions'ta lint, unit ve e2e testleri.

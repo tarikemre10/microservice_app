@@ -1,4 +1,3 @@
-import type { StatusOut } from "@/api/orderHistory"
 import { Badge } from "@/components/ui/badge"
 import { type StatusTone, statusTone } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -12,12 +11,22 @@ const TONES: Record<StatusTone, string> = {
   failed: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-200",
 }
 
-export function StatusBadge({ status }: { status: StatusOut }) {
+/** Durum rozeti. `tone` verilmezse sipariş durum kodundan (Order History) hesaplanır. */
+export function StatusBadge({
+  status,
+  testId = "order-status",
+}: {
+  status: { code: string; label: string; tone?: StatusTone }
+  testId?: string
+}) {
   return (
     <Badge
-      data-testid="order-status"
+      data-testid={testId}
       data-status={status.code}
-      className={cn("border-transparent", TONES[statusTone(status.code)])}
+      className={cn(
+        "border-transparent",
+        TONES[status.tone ?? statusTone(status.code)],
+      )}
     >
       {status.label}
     </Badge>
