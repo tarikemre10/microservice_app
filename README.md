@@ -9,6 +9,7 @@ from *Microservices Patterns* (Chris Richardson).
 - UML diagrams (use case, domain, design, state machines, sagas, components, deployment):
   [docs/uml/](docs/uml/), sources in PlantUML, rendered with `make uml`
 - Design decisions, problems and solutions (Turkish): [rapor.md](rapor.md)
+- Project report (Turkish, Word + PDF): [report/](report/)
 
 ## Architecture
 
@@ -211,6 +212,7 @@ infra/            Kafka topics, DB init, Traefik middlewares, Prometheus, Grafan
 tests/e2e/        end-to-end API tests through the gateway
 scripts/seed.py   demo data
 docs/             analysis documents (docs/uml/: PlantUML sources and PNGs)
+report/           project report (.docx, .pdf) and its generator script
 ```
 
 ## Credits

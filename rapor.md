@@ -298,6 +298,18 @@ Rapor ve video için 20 diyagram çizildi: use case, analiz domain modeli, servi
 | K171 | Ortak görünüm `docs/uml/style.iuml` (font DejaVu Sans, 150 dpi, gölgesiz, açık renkler) her diyagrama `!include` edilir. | Diyagram başına ayar | Rapor sayfalarında tutarlı görünüm; 150 dpi Word'de A4 genişliğinde net basılır. |
 | K172 | Bileşen diyagramında servisler tek paket olarak gösterilir; rotalar oklar yerine notta yazılır. | Her servisten Postgres/Kafka'ya ayrı ok | İlk çizimde 8 servis × (Traefik, Kafka, Postgres) okları okunmaz hâle geldi; ayrıntı zaten servis tablosunda ve sequence'larda var. |
 
+
+### 1.22 Aşama 18–19 – Word raporu
+
+Ödevin istediği proje raporu yazıldı: `report/BLM5126_Proje_Raporu.docx` (ve PDF'i), 20 sayfa, 11 şekil, 13 tablo. Bölümler ödevin maddelerini izler: konu tanımı, gereksinimler (hikâyeler, senaryolar, işlevsel olmayan gereksinimler), analiz modeli, tasarım modeli, mimari tasarım, değerlendirme ve iyileştirme önerileri.
+
+| # | Karar | Alternatif | Gerekçe |
+|---|---|---|---|
+| K173 | Rapor **kısa** tutuldu (~20 sayfa); 172 karar ve 46 sorunun yalnızca en önemlileri metinde, tam liste için bu dosyaya atıf. | Bütün tabloların ekte verilmesi | Kullanıcının tercihi. Hoca raporu okuyabilir; ayrıntı `docs/`, kod ve bu günlükte. |
+| K174 | Rapora 20 diyagramdan 11'i girdi (use case, domain, Order ve Delivery tasarımı, dört durum makinesi, outbox, Create ve Decline sequence, bileşen, deployment); diğerleri `docs/uml/png/` dosya adıyla anılır. | Hepsini koymak | Sayfa sınırı; seçilenler ödevin her maddesini karşılıyor. |
+| K175 | Kapakta ad, öğrenci no, ders sorumlusu ve kaynak kod bağlantısı **yer tutucu** (`[Ad Soyad]` vb.); Word'de doldurulacak. | Bilgileri rapora gömmek | Kullanıcının tercihi; kişisel bilgiler koda girmedi. |
+| K176 | Rapor `report/generator/` altındaki docx-js betiğiyle üretilir (`build.js`); PDF, LibreOffice'le içindekiler tablosu güncellenerek alınır (`topdf.py`). | Elle Word'de yazmak | Diyagram ya da metin değişince rapor yeniden üretilebilir. Yer tutucular doldurulduktan sonraki düzenlemeler Word'de yapılmalı (betik yeniden çalışırsa üzerine yazar). |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -350,6 +362,8 @@ Rapor ve video için 20 diyagram çizildi: use case, analiz domain modeli, servi
 | S44 | 17 | Accounting diyagramında `order_id: str (PK)` alanı metotlar bölümüne düştü: PlantUML parantez içeren satırı metot sanıyor. | Parantezli alan satırlarına `{field}` öneki eklendi (Delivery, Kitchen, Order History, chassis). |
 | S45 | 17 | Diyagramları kodla karşılaştırırken `docs/services.md` işbirlikleri tablosunda Order'ın `TicketDeclined`'ı dinlediğinin yazmadığı görüldü (16b'de atlanmış). | Satır güncellendi: "`TicketDeclined` (Decline Order Saga, ayrı consumer group)". |
 | S46 | 17 | Outbox/consumer sequence'ında hata dalı (yeniden deneme / DLQ) offset commit'inden sonra çizilmişti; kodda (`_run`) commit, işleme bittikten sonra yapılır. | Sıra düzeltildi: işle → (gerekirse DLQ ya da bekle) → offset commit. |
+| S47 | 18–19 | İlk sürüm 24 sayfaydı; büyük diyagramların önünde ve bölüm sonlarında boş alanlar vardı. | Kitchen tasarımı ve Cancel sequence'ı metinde dosya adıyla anıldı; diyagramlar küçültüldü; bölümler (1. hariç) yeni sayfadan başlamıyor. Sonuç 20 sayfa. Başlıklarda "sonrakiyle birlikte tut" kapatılınca boşluk kapanıyor ama sayfa sonunda yalnız başlık kalıyordu; açık bırakıldı. |
+| S48 | 18–19 | LibreOffice'le alınan PDF'te içindekiler tablosunda sayfa numaraları yoktu (alanlar Word'de açılışta güncelleniyor, LibreOffice'te güncellenmiyor). | `topdf.py`: belge LibreOffice'te (UNO) açılır, dizinler ve alanlar güncellenir, sonra PDF alınır. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).

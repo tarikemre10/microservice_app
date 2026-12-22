@@ -1,0 +1,5 @@
+{
+  "name": "report-generator",
+  "private": true,
+  "dependencies": { "docx": "^9.19.0" }
+}

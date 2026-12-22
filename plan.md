@@ -68,8 +68,8 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 - [x] **16. README ve temiz kurulum:** Kurulum/çalıştırma rehberi ve template'e kaynak gösterimi. Temiz klondan tek komutla ayağa kalktığı doğrulanır.
 - [x] **16b. Restoranın reddi ve kuryenin teslimatı bırakması:** Restoran kabul etmeden önce siparişi nedenle reddeder (Decline Order Saga: ödeme geri alınır, sipariş iptal edilir). Kurye teslim almadan önce teslimatı bırakır, teslimat başka kuryeye atanır.
 - [x] **17. UML diyagramları:** Use case, analiz domain modeli, tasarım sınıf/aggregate diyagramları, durum makineleri, saga sequence, bileşen ve deployment diyagramları (PlantUML → PNG).
-- [ ] **18. Rapor I (.docx):** Konu tanımı, senaryolar, işlevsel olmayan gereksinimler, analiz modeli.
-- [ ] **19. Rapor II (.docx):** Tasarım modeli, mimari tasarım (bileşenler, desenler, gerekçeler), değerlendirme ve iyileştirme önerileri.
+- [x] **18. Rapor I (.docx):** Konu tanımı, senaryolar, işlevsel olmayan gereksinimler, analiz modeli.
+- [x] **19. Rapor II (.docx):** Tasarım modeli, mimari tasarım (bileşenler, desenler, gerekçeler), değerlendirme ve iyileştirme önerileri.
 - [ ] **20. Video senaryosu:** En fazla 5 dakikalık anlatım metni ve demo adımları. Kayıttan önce son prova.
 
 ## Takvim (hedef)
