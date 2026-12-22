@@ -1,5 +1,5 @@
 #!/bin/bash
-# Creates the topics listed in docs/messaging.md. Safe to rerun.
+# Creates the Kafka topics. Safe to rerun.
 set -euo pipefail
 
 # Domain events are kept forever (retention.ms=-1) so the Order History read model can be rebuilt

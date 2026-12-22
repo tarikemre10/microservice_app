@@ -1,4 +1,4 @@
-.PHONY: env up down clean logs ps topics test lint format rebuild-order-history seed dlq consumer-groups test-integration e2e e2e-api e2e-ui uml
+.PHONY: env up down clean logs ps topics test lint format rebuild-order-history seed dlq consumer-groups test-integration e2e e2e-api e2e-ui
 
 # Frontend dependencies are installed on first use and again when package-lock.json changes.
 frontend/node_modules: frontend/package-lock.json
@@ -87,8 +87,3 @@ rebuild-order-history:
 		--group order-history --reset-offsets --to-earliest --all-topics --execute
 	docker compose up -d --wait order-history
 
-# UML diagrams: docs/uml/*.puml -> docs/uml/png/*.png (PlantUML in Docker, no local install).
-PLANTUML_IMAGE := plantuml/plantuml:1.2025.10
-uml:
-	docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR)/docs/uml":/data -w /data $(PLANTUML_IMAGE) \
-		-tpng -o png -failfast2 *.puml

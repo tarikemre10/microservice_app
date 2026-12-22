@@ -15,7 +15,7 @@ def _publish(session: AsyncSession, order: Order, type: str, payload: dict[str, 
 
 
 def order_created(session: AsyncSession, order: Order) -> None:
-    """docs/messaging.md §5. Money is sent as a decimal string; card data never goes into events."""
+    """Money is sent as a decimal string; card data never goes into events."""
     _publish(
         session,
         order,

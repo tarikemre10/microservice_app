@@ -1,4 +1,4 @@
-"""Status shown to the customer (docs/messaging.md §7), unit tests without a DB."""
+"""Status shown to the customer, unit tests without a DB."""
 
 import pytest
 from order_history_service.status import (

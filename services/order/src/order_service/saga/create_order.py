@@ -1,4 +1,4 @@
-"""Create Order Saga (docs/messaging.md §3).
+"""Create Order Saga.
 
 | # | Service    | Action                   | Compensation          | Type          | Timeout  |
 |---|------------|--------------------------|-----------------------|---------------|----------|

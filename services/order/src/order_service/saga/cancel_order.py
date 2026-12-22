@@ -1,4 +1,4 @@
-"""Cancel Order Saga (docs/messaging.md §4). Semantic lock: while cancelling, the order and
+"""Cancel Order Saga. Semantic lock: while cancelling, the order and
 the ticket are locked in CANCEL_PENDING, so the restaurant cannot accept the order.
 
 | # | Service    | Action                   | Compensation               | Type          |

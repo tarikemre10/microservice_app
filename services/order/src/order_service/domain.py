@@ -27,7 +27,7 @@ class OrderAction(StrEnum):
     UNDO_CANCEL = "undo_cancel"  # cancellation rejected (ticket already accepted): compensation
 
 
-# Order state machine from docs/messaging.md §6. Any transition not listed is invalid.
+# Order state machine. Any transition not listed is invalid.
 TRANSITIONS: Mapping[tuple[OrderState, OrderAction], OrderState] = {
     (OrderState.APPROVAL_PENDING, OrderAction.APPROVE): OrderState.APPROVED,
     (OrderState.APPROVAL_PENDING, OrderAction.REJECT): OrderState.REJECTED,

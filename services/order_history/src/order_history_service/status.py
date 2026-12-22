@@ -1,4 +1,4 @@
-"""Order status shown to the customer (docs/messaging.md §7). Pure Python, tested without a DB.
+"""Order status shown to the customer. Pure Python, tested without a DB.
 
 The read model stores the progress of three sources as rank numbers in separate fields
 (`orderRank`, `ticketRank`, `deliveryRank`). Ranks only grow via `$max`, so an out-of-order or

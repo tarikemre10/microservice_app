@@ -35,7 +35,7 @@ class TicketAction(StrEnum):
 
 S, A = TicketState, TicketAction
 
-# Ticket state machine from docs/messaging.md §6. Any transition not listed is invalid.
+# Ticket state machine. Any transition not listed is invalid.
 TRANSITIONS: Mapping[tuple[TicketState, TicketAction], TicketState] = {
     (S.CREATE_PENDING, A.APPROVE): S.AWAITING_ACCEPTANCE,
     (S.CREATE_PENDING, A.REJECT): S.CREATE_REJECTED,

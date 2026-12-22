@@ -4,13 +4,6 @@ Term project for **BLM5126 Advanced Software Architecture**. Customers order foo
 restaurants prepare the orders and couriers deliver them. The domain follows the FTGO example
 from *Microservices Patterns* (Chris Richardson).
 
-- Plan and stages: [plan.md](plan.md)
-- Analysis (scenarios, requirements, services, messaging): [docs/](docs/)
-- UML diagrams (use case, domain, design, state machines, sagas, components, deployment):
-  [docs/uml/](docs/uml/), sources in PlantUML, rendered with `make uml`
-- Design decisions, problems and solutions (Turkish): [rapor.md](rapor.md)
-- Project report (Turkish, Word + PDF): [report/](report/); video script: [report/video_senaryosu.md](report/video_senaryosu.md)
-
 ## Architecture
 
 ```
@@ -52,9 +45,9 @@ Requirements:
 - `make` and `openssl`.
 - About 3 GB of free RAM (the stack uses ~2 GB).
 
+In the project folder:
+
 ```bash
-git clone <repo-url> microservice_app
-cd microservice_app
 make up      # creates .env with random secrets, builds and starts everything (~2 min the first time)
 make seed    # demo restaurants, customers and couriers
 ```
@@ -123,7 +116,6 @@ Ports can be changed in `.env`.
 | `make test` | Unit/service tests: pytest + vitest |
 | `make test-integration` | The same Python tests against the running stack; none may be skipped |
 | `make e2e` | End-to-end: API scenarios (pytest) + UI test (Playwright) |
-| `make uml` | Render the UML diagrams (`docs/uml/*.puml` → `docs/uml/png/`, PlantUML in Docker) |
 
 ## Tests
 
@@ -162,7 +154,6 @@ Playwright report are uploaded as artifacts on failure.
 
 - **Metrics:** the "Food Delivery – Servisler" dashboard on the Grafana home page. The Grafana
   admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
-- Details: [docs/messaging.md §8](docs/messaging.md).
 
 ## Scaling
 
@@ -211,8 +202,6 @@ frontend/         React UI (Vite, TanStack Router/Query, Tailwind, shadcn/ui)
 infra/            Kafka topics, DB init, Traefik middlewares, Prometheus, Grafana
 tests/e2e/        end-to-end API tests through the gateway
 scripts/seed.py   demo data
-docs/             analysis documents (docs/uml/: PlantUML sources and PNGs)
-report/           project report (.docx, .pdf), its generator script and the video script
 ```
 
 ## Credits

@@ -24,7 +24,7 @@ class DeliveryAction(StrEnum):
 
 S, A = DeliveryState, DeliveryAction
 
-# Delivery state machine from docs/messaging.md §6.
+# Delivery state machine.
 TRANSITIONS: Mapping[tuple[DeliveryState, DeliveryAction], DeliveryState] = {
     (S.WAITING_FOR_COURIER, A.ASSIGN): S.COURIER_ASSIGNED,
     (S.COURIER_ASSIGNED, A.PICK_UP): S.PICKED_UP,
@@ -56,6 +56,6 @@ def apply(state: DeliveryState, action: DeliveryAction) -> tuple[DeliveryState, 
 
 
 def check_pickup(state: DeliveryState, ready_for_pickup: bool) -> None:
-    """Pickup precondition (docs/domain.md): the ticket must be READY_FOR_PICKUP."""
+    """Pickup precondition: the ticket must be READY_FOR_PICKUP."""
     if state is S.COURIER_ASSIGNED and not ready_for_pickup:
         raise TicketNotReady("Sipariş henüz hazır değil.")
