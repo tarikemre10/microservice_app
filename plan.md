@@ -62,6 +62,7 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 
 ### Faz 5 – Test ve CI
 - [x] **15. Uçtan uca testler + CI:** Compose üzerinde mutlu yol ve compensation senaryoları. GitHub Actions'ta lint, unit ve e2e testleri.
+- [x] **15b. Kod incelemesi:** Bulunan hataların düzeltilmesi (compensation, sepet, Kafka saklama süresi, eşzamanlı kayıt, validasyon, CI) ve servis içi katmanların standartlaştırılması (`api.py` / `schemas.py` / `service.py`).
 
 ### Faz 6 – Teslim
 - [ ] **16. README ve temiz kurulum:** Kurulum/çalıştırma rehberi ve template'e kaynak gösterimi. Temiz klondan tek komutla ayağa kalktığı doğrulanır.

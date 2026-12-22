@@ -1,6 +1,6 @@
 """Kitchen servisinin veritabanı modelleri: Ticket aggregate'i ve restoran sahipliği kopyası."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fd_common import Base
 from fd_common.messaging import OutboxMessage, ProcessedMessage  # metadata'ya kaydolsunlar
@@ -43,6 +43,14 @@ class Ticket(Base):
         """Geçişi uygular; durum değiştiyse True (tekrar gelen eylemde False)."""
         new_state, changed = apply(self.ticket_state, action)
         self.state = new_state
+        return changed
+
+    def accept(self, ready_by: datetime) -> bool:
+        """Restoran siparişi kabul eder; hazır olma saati ve kabul anı ilk kabulde yazılır."""
+        changed = self.apply_action(TicketAction.ACCEPT)
+        if changed:
+            self.ready_by = ready_by
+            self.accepted_at = datetime.now(UTC)
         return changed
 
 

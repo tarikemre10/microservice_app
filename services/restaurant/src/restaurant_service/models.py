@@ -31,6 +31,11 @@ class Restaurant(Base):
         lazy="selectin",
     )
 
+    def sorted_menu(self) -> list["MenuItem"]:
+        """Menü isme göre. Oluşturma/düzenleme sonrası bellekteki liste ekleme sırasındadır;
+        cevaplar ve event'ler hep aynı sırayı görsün."""
+        return sorted(self.menu, key=lambda m: (m.name.casefold(), m.id))
+
 
 class MenuItem(Base):
     __tablename__ = "menu_items"

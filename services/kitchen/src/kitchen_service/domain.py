@@ -56,6 +56,9 @@ ACCEPTED_STATES = frozenset({S.ACCEPTED, S.PREPARING, S.READY_FOR_PICKUP, S.PICK
 # Restoran ekranında varsayılan olarak listelenen durumlar.
 ACTIVE_STATES = (S.AWAITING_ACCEPTANCE, S.ACCEPTED, S.PREPARING, S.READY_FOR_PICKUP)
 
+# Saga sürerken (CREATE_PENDING) ve saga'da reddedilen ticket'lar restorana hiç gösterilmez.
+HIDDEN_STATES = frozenset({S.CREATE_PENDING, S.CREATE_REJECTED})
+
 
 class UnsupportedStateTransition(Exception):
     def __init__(self, state: TicketState, action: TicketAction) -> None:
