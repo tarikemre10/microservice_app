@@ -3,6 +3,7 @@
 Gateway'in rolü elle oynanır: /verify'ın döndürdüğü X-User-* header'ları /me isteğine eklenir.
 """
 
+import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
@@ -70,12 +71,24 @@ async def test_duplicate_email_is_409(ctx) -> None:
     assert (await register(client, email="AYSE@example.com")).status_code == 409
 
 
+async def test_concurrent_duplicate_register_is_409(ctx) -> None:
+    """Aynı e-postayla eşzamanlı iki kayıt: ikisi de ön kontrolü geçer, unique kısıtı yakalar.
+    Kaybeden istek 500 değil 409 almalı; tek kullanıcı ve tek event oluşmalı."""
+    client, db = ctx
+    responses = await asyncio.gather(register(client), register(client))
+    assert sorted(r.status_code for r in responses) == [201, 409]
+    async with db.session_factory() as session:
+        assert len((await session.scalars(select(User))).all()) == 1
+        assert len((await session.scalars(select(OutboxMessage))).all()) == 1
+
+
 @pytest.mark.parametrize(
     "body",
     [
         {"email": "x@example.com", "password": "short", "full_name": "X", "role": "customer"},
         {"email": "x@example.com", "password": "long-enough", "full_name": "X", "role": "admin"},
         {"email": "not-an-email", "password": "long-enough", "full_name": "X", "role": "courier"},
+        {"email": "x@example.com", "password": "long-enough", "full_name": "  ", "role": "courier"},
     ],
 )
 async def test_invalid_register_is_422(ctx, body) -> None:

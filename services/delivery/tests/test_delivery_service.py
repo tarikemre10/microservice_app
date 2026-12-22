@@ -147,6 +147,21 @@ async def test_address_filled_when_order_created_arrives_late(ctx) -> None:
     assert (await get_delivery(db, "o-1")).delivery_address == "o-1 adresi"
 
 
+async def test_pickup_info_filled_when_restaurant_created_arrives_late(ctx) -> None:
+    _, db = ctx
+    await order_created("o-2")
+    await handle("TicketAccepted", orderId="o-2", restaurantId="r-2", readyBy=READY_BY)
+    delivery = await get_delivery(db, "o-2")
+    assert (delivery.restaurant_name, delivery.pickup_address) == (None, None)
+    restaurant = {"restaurantId": "r-2", "ownerUserId": "owner-2", "minimumOrderAmount": "0"}
+    await handle("RestaurantCreated", **restaurant, name="Geç Gelen", address="Barbaros Blv. 5")
+    delivery = await get_delivery(db, "o-2")
+    assert (delivery.restaurant_name, delivery.pickup_address) == ("Geç Gelen", "Barbaros Blv. 5")
+    # Başka restoranın teslimatına dokunulmaz.
+    await new_delivery("o-1")
+    assert (await get_delivery(db, "o-1")).pickup_address == "Davutpaşa Cd. No:1"
+
+
 # --------------------------------------------------------------------------- kurye atama
 
 

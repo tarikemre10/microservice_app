@@ -1,5 +1,6 @@
 """Restaurant servisi: API, event'ler ve cache-aside davranışı (gerçek Postgres, sahte Redis)."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -114,6 +115,19 @@ async def test_second_restaurant_for_same_owner_is_409(ctx) -> None:
     assert response.status_code == 409
 
 
+async def test_concurrent_create_for_same_owner_is_409(ctx) -> None:
+    """Aynı sahibin eşzamanlı iki isteği: kaybeden 500 değil 409 almalı, tek restoran açılır."""
+    client, db = ctx
+    responses = await asyncio.gather(
+        client.post(BASE, json=restaurant_body(), headers=OWNER),
+        client.post(BASE, json=restaurant_body(name="İkinci"), headers=OWNER),
+    )
+    assert sorted(r.status_code for r in responses) == [201, 409]
+    async with db.session_factory() as session:
+        assert len((await session.scalars(select(Restaurant))).all()) == 1
+    assert len(await outbox(db)) == 1
+
+
 @pytest.mark.parametrize("headers, status", [({}, 401), (as_user("c-1", "customer"), 403)])
 async def test_only_restaurant_role_can_create(ctx, headers, status) -> None:
     client, _ = ctx
@@ -129,6 +143,9 @@ async def test_only_restaurant_role_can_create(ctx, headers, status) -> None:
         {"minimum_order_amount": "-1"},
         {"menu": [{"name": "Ayran", "price": "10.555"}]},
         {"name": ""},
+        {"name": "   "},  # yalnızca boşluk
+        {"address": " \t "},
+        {"menu": [{"name": "  ", "price": "10"}]},
     ],
 )
 async def test_invalid_restaurant_is_422(ctx, overrides) -> None:

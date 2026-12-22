@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query"
 import {
   createContext,
   type ReactNode,
@@ -6,41 +7,51 @@ import {
   useEffect,
   useState,
 } from "react"
-import { type Cart, type CartAction, cartReducer, emptyCart } from "./cart"
+import { currentUserQuery, isLoggedIn } from "@/hooks/useAuth"
+import { type Cart, type CartAction, cartReducer } from "./cart"
+import { loadCart, saveCart } from "./cartStorage"
 
-const STORAGE_KEY = "cart"
 const newKey = () => crypto.randomUUID()
 
-function load(): Cart {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return JSON.parse(raw) as Cart
-  } catch {
-    // bozuk kayıt: boş sepetle devam
-  }
-  return emptyCart(newKey)
-}
-
 type CartContextValue = { cart: Cart; dispatch: (action: CartAction) => void }
+type CartState = { userId: string | null; cart: Cart }
 
 const CartContext = createContext<CartContextValue | null>(null)
 
-/** Sepet tarayıcıda tutulur (sayfa yenilense de kalır); sunucuya yalnızca siparişte gider. */
+/**
+ * Sepet tarayıcıda, kullanıcıya özel anahtarda tutulur (sayfa yenilense de kalır); sunucuya
+ * yalnızca siparişte gider. Oturumdaki kullanıcı değişirse o kullanıcının sepeti yüklenir.
+ */
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [cart, setCart] = useState<Cart>(load)
+  const { data: user } = useQuery({
+    ...currentUserQuery,
+    enabled: isLoggedIn(),
+  })
+  const userId = user?.id ?? null
+  const [state, setState] = useState<CartState>(() => ({
+    userId,
+    cart: loadCart(userId, newKey),
+  }))
+
+  // Kullanıcı değişti (ya da ilk açılışta yeni öğrenildi): onun sepetine geç.
+  let current = state
+  if (state.userId !== userId) {
+    current = { userId, cart: loadCart(userId, newKey) }
+    setState(current)
+  }
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cart))
-  }, [cart])
+    saveCart(state.userId, state.cart)
+  }, [state])
 
   const dispatch = useCallback(
     (action: CartAction) =>
-      setCart((current) => cartReducer(current, action, newKey)),
+      setState((s) => ({ ...s, cart: cartReducer(s.cart, action, newKey) })),
     [],
   )
 
   return (
-    <CartContext.Provider value={{ cart, dispatch }}>
+    <CartContext.Provider value={{ cart: current.cart, dispatch }}>
       {children}
     </CartContext.Provider>
   )

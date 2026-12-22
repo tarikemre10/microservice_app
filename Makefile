@@ -1,8 +1,13 @@
-.PHONY: env up down clean logs ps topics test lint format rebuild-order-history seed dlq consumer-groups e2e e2e-api e2e-ui
+.PHONY: env up down clean logs ps topics test lint format rebuild-order-history seed dlq consumer-groups test-integration e2e e2e-api e2e-ui
 
 test:
 	uv run pytest -q
 	cd frontend && npm test
+
+# Servis/entegrasyon testleri, altyapı (make up) zorunlu: Postgres/Kafka/Mongo testleri atlanmaz,
+# altyapıya ulaşılamazsa başarısız olur. `make test` ise altyapı yoksa bu testleri atlar.
+test-integration:
+	REQUIRE_INFRA=1 uv run pytest -q
 
 lint:
 	uv run ruff check .
@@ -68,7 +73,7 @@ consumer-groups:
 
 # Order History okuma modelini Kafka'daki event'lerden baştan kurar (CQRS replay):
 # servisi durdurur, Mongo koleksiyonunu siler, consumer group offset'lerini başa alır, başlatır.
-# Sınır: Kafka yalnızca saklama süresi (varsayılan 7 gün) içindeki event'leri tutar.
+# Event topic'leri süresiz saklanır (infra/kafka/create-topics.sh): replay tüm geçmişi kurar.
 rebuild-order-history:
 	docker compose stop order-history
 	docker compose exec -T mongo sh -c 'mongosh --quiet -u root -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin order_history --eval "db.orders.drop()"'

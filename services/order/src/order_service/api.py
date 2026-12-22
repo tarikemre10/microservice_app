@@ -13,7 +13,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from fd_common import get_session
 from fd_common.security import CurrentUser, Role, require_roles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +39,8 @@ IdempotencyKey = Annotated[
 ]
 
 _CARD_SEPARATORS = re.compile(r"[\s-]")
+# Kırpıldıktan sonra boş olamaz: "   " adresi 422 alır.
+Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 # --------------------------------------------------------------------------- şemalar
@@ -52,7 +54,7 @@ class LineItemIn(BaseModel):
 class OrderCreate(BaseModel):
     restaurant_id: str = Field(min_length=1, max_length=36)
     line_items: list[LineItemIn] = Field(min_length=1, max_length=50)
-    delivery_address: str = Field(min_length=1, max_length=500)
+    delivery_address: Address
     # Yalnızca doğrulanır ve son 4 hanesi alınır; tam numara hiçbir yerde saklanmaz.
     card_number: str = Field(max_length=32)
 
@@ -153,7 +155,7 @@ async def create_order(
         restaurant_id=restaurant.id,
         restaurant_name=restaurant.name,
         state=OrderState.APPROVAL_PENDING,
-        delivery_address=body.delivery_address.strip(),
+        delivery_address=body.delivery_address,
         total=draft.total,
         card_last4=body.card_number[-4:],
         idempotency_key=idempotency_key,

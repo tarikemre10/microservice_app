@@ -192,6 +192,18 @@ async def test_invalid_commands_fail(ctx, setup, command_type, reason) -> None:
     assert (reply.outcome, reply.payload) == (Outcome.FAILURE, {"reason": reason})
 
 
+async def test_reject_ticket_without_ticket_succeeds(ctx) -> None:
+    """Compensation idempotenttir: ticket hiç açılmadıysa (CreateTicket zaman aşımı / FAILURE)
+    RejectTicket yine SUCCESS döner; yoksa saga FAILED olur, sipariş takılı kalırdı."""
+    _, db = ctx
+    await consumer.handle(create_ticket(restaurant_id="r-unknown"))  # FAILURE, ticket yok
+    await consumer.handle(command("RejectTicket"))
+    reply = await last_reply(db)
+    assert (reply.type, reply.outcome) == ("RejectTicketReply", Outcome.SUCCESS)
+    async with db.session_factory() as session:
+        assert await session.get(Ticket, "o-1") is None
+
+
 async def test_delivery_picked_up(ctx) -> None:
     client, db = ctx
     await restaurant()

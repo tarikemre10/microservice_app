@@ -51,6 +51,13 @@ async def on_restaurant_created(session: AsyncSession, event: Envelope) -> None:
             set_={"name": stmt.excluded.name, "address": stmt.excluded.address},
         )
     )
+    # Farklı topic'lerden geldikleri için TicketAccepted önce işlenmiş olabilir (ör. delivery
+    # restaurant.events'te geride kaldı): eksik kalan alım bilgilerini doldur (OrderCreated gibi).
+    await session.execute(
+        update(Delivery)
+        .where(Delivery.restaurant_id == payload["restaurantId"], Delivery.pickup_address.is_(None))
+        .values(restaurant_name=payload["name"], pickup_address=payload["address"])
+    )
 
 
 @consumer.on("OrderCreated")

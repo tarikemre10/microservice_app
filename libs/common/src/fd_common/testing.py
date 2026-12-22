@@ -58,9 +58,18 @@ POSTGRES_UP = "POSTGRES_PASSWORD" in ENV and reachable(PG_PORT)
 KAFKA_UP = reachable(KAFKA_PORT)
 MONGO_UP = "MONGO_ROOT_PASSWORD" in ENV and reachable(MONGO_PORT)
 
-requires_postgres = pytest.mark.skipif(not POSTGRES_UP, reason="compose Postgres çalışmıyor")
-requires_kafka = pytest.mark.skipif(not KAFKA_UP, reason="compose Kafka çalışmıyor")
-requires_mongo = pytest.mark.skipif(not MONGO_UP, reason="compose MongoDB çalışmıyor")
+# REQUIRE_INFRA=1 (CI'daki entegrasyon adımı, `make test-integration`): altyapı testleri hiç
+# atlanmaz; altyapıya ulaşılamazsa sessizce "geçmek" yerine açıkça başarısız olurlar.
+REQUIRE_INFRA = os.environ.get("REQUIRE_INFRA") == "1"
+
+
+def _requires(up: bool, reason: str) -> pytest.MarkDecorator:
+    return pytest.mark.skipif(not up and not REQUIRE_INFRA, reason=reason)
+
+
+requires_postgres = _requires(POSTGRES_UP, "compose Postgres çalışmıyor")
+requires_kafka = _requires(KAFKA_UP, "compose Kafka çalışmıyor")
+requires_mongo = _requires(MONGO_UP, "compose MongoDB çalışmıyor")
 
 
 def mongo_url() -> str:

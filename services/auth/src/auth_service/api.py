@@ -8,7 +8,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from fd_common import get_session
 from fd_common.messaging import publish_event
 from fd_common.security import USER_ID_HEADER, USER_ROLE_HEADER, CurrentUserDep, Role
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,10 +30,14 @@ router = APIRouter(tags=["auth"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
+# Baştaki/sondaki boşluklar kırpılır; yalnızca boşluktan oluşan ad 422 alır.
+FullName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+
+
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-    full_name: str = Field(min_length=1, max_length=255)
+    full_name: FullName
     role: Role
 
 
@@ -63,21 +67,24 @@ async def register(body: RegisterRequest, session: SessionDep) -> UserOut:
     user = User(
         email=email,
         password_hash=hash_password(body.password),
-        full_name=body.full_name.strip(),
+        full_name=body.full_name,
         role=body.role.value,
     )
     session.add(user)
-    await session.flush()  # id'yi üret
-    publish_event(
-        session,
-        AUTH_EVENTS_TOPIC,
-        "UserRegistered",
-        {"userId": user.id, "role": user.role, "name": user.full_name, "email": user.email},
-        key=user.id,
-    )
     try:
+        # Aynı e-postayla eşzamanlı iki kayıt: üstteki kontrolü ikisi de geçer, unique kısıtı
+        # INSERT'te (flush) ya da commit'te yakalar. İkisi de try içinde olmalı, yoksa 500 olur.
+        await session.flush()  # id'yi üret
+        publish_event(
+            session,
+            AUTH_EVENTS_TOPIC,
+            "UserRegistered",
+            {"userId": user.id, "role": user.role, "name": user.full_name, "email": user.email},
+            key=user.id,
+        )
         await session.commit()
-    except IntegrityError as exc:  # aynı anda iki kayıt: unique kısıtı yakalar
+    except IntegrityError as exc:
+        await session.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Bu e-posta zaten kayıtlı.") from exc
     logger.info("user registered", extra={"user_id": user.id, "role": user.role})
     return _to_out(user)

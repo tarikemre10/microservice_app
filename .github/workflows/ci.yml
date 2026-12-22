@@ -55,6 +55,10 @@ jobs:
       - name: Playwright tarayıcısı
         run: npx playwright install --with-deps chromium
         working-directory: frontend
+      # İlk iş (lint-test) altyapısızdır: Postgres/Kafka/Mongo isteyen testler orada atlanır.
+      # Burada yığın ayakta; aynı testler atlanmadan çalışır (REQUIRE_INFRA=1).
+      - name: Servis ve entegrasyon testleri (gerçek altyapı)
+        run: make test-integration
       - name: E2E (API)
         run: make e2e-api
       - name: E2E (arayüz)

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fd_common import get_session
 from fd_common.messaging import publish_event
 from fd_common.security import CurrentUser, Role, require_roles
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +27,9 @@ CENTS = Decimal("0.01")
 Money = Annotated[
     Decimal, Field(max_digits=10, decimal_places=2), AfterValidator(lambda v: v.quantize(CENTS))
 ]
+# Baştaki/sondaki boşluklar kırpılır; yalnızca boşluktan oluşan ad 422 alır.
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 def get_cache(request: Request) -> Cache:
@@ -41,12 +44,12 @@ CacheDep = Annotated[Cache, Depends(get_cache)]
 
 class MenuItemIn(BaseModel):
     id: str | None = None  # varsa mevcut ürün güncellenir, yoksa yeni ürün eklenir
-    name: str = Field(min_length=1, max_length=255)
+    name: Name
     price: Annotated[Money, Field(gt=0)]
 
 
 def _check_menu(menu: list[MenuItemIn]) -> list[MenuItemIn]:
-    names = [item.name.strip().lower() for item in menu]
+    names = [item.name.lower() for item in menu]
     if len(names) != len(set(names)):
         raise ValueError("Menüde aynı isimde iki ürün olamaz.")
     ids = [item.id for item in menu if item.id]
@@ -62,8 +65,8 @@ class MenuIn(BaseModel):
 
 
 class RestaurantCreate(MenuIn):
-    name: str = Field(min_length=1, max_length=255)
-    address: str = Field(min_length=1, max_length=500)
+    name: Name
+    address: Address
     minimum_order_amount: Annotated[Money, Field(ge=0)]
 
 
@@ -156,30 +159,33 @@ async def create_restaurant(
         raise HTTPException(status.HTTP_409_CONFLICT, "Zaten bir restoranınız var.")
     restaurant = Restaurant(
         owner_user_id=user.id,
-        name=body.name.strip(),
-        address=body.address.strip(),
+        name=body.name,
+        address=body.address,
         minimum_order_amount=body.minimum_order_amount,
-        menu=[MenuItem(name=i.name.strip(), price=i.price) for i in body.menu],
+        menu=[MenuItem(name=i.name, price=i.price) for i in body.menu],
     )
     session.add(restaurant)
-    await session.flush()
-    publish_event(
-        session,
-        EVENTS_TOPIC,
-        "RestaurantCreated",
-        {
-            "restaurantId": restaurant.id,
-            "ownerUserId": restaurant.owner_user_id,
-            "name": restaurant.name,
-            "address": restaurant.address,
-            "minimumOrderAmount": str(restaurant.minimum_order_amount),
-            "menu": _menu_payload(restaurant),
-        },
-        key=restaurant.id,
-    )
     try:
+        # Aynı kullanıcının eşzamanlı iki isteği: unique kısıtı (owner_user_id) flush'ta ya da
+        # commit'te yakalanır; ikisi de try içinde olmalı, yoksa 500 olur.
+        await session.flush()
+        publish_event(
+            session,
+            EVENTS_TOPIC,
+            "RestaurantCreated",
+            {
+                "restaurantId": restaurant.id,
+                "ownerUserId": restaurant.owner_user_id,
+                "name": restaurant.name,
+                "address": restaurant.address,
+                "minimumOrderAmount": str(restaurant.minimum_order_amount),
+                "menu": _menu_payload(restaurant),
+            },
+            key=restaurant.id,
+        )
         await session.commit()
-    except IntegrityError as exc:  # aynı kullanıcı eşzamanlı iki istek gönderdi
+    except IntegrityError as exc:
+        await session.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Zaten bir restoranınız var.") from exc
     await cache.invalidate(LIST_KEY)
     logger.info("restaurant created", extra={"restaurant_id": restaurant.id})
@@ -210,10 +216,10 @@ async def revise_menu(
     for item in body.menu:
         if item.id:
             existing = current[item.id]
-            existing.name, existing.price = item.name.strip(), item.price
+            existing.name, existing.price = item.name, item.price
             new_menu.append(existing)
         else:
-            new_menu.append(MenuItem(name=item.name.strip(), price=item.price))
+            new_menu.append(MenuItem(name=item.name, price=item.price))
     restaurant.menu = new_menu  # listede olmayanlar delete-orphan ile silinir
     await session.flush()
     publish_event(

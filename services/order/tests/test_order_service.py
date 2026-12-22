@@ -215,6 +215,7 @@ async def test_invalid_order_is_rejected_without_event(ctx, overrides, code) -> 
         {"line_items": []},
         {"line_items": [{"menu_item_id": "m-ayran", "quantity": 0}]},
         {"delivery_address": ""},
+        {"delivery_address": "   \t "},  # yalnızca boşluk
     ],
 )
 async def test_malformed_request_is_rejected(ctx, overrides) -> None:
@@ -270,3 +271,12 @@ async def test_customer_cannot_see_others_orders(ctx) -> None:
     other = as_user("c-2", "customer")
     assert (await client.get(f"{BASE}/{order_id}", headers=other)).status_code == 404
     assert (await client.get(f"{BASE}/nope", headers=CUSTOMER)).status_code == 404
+
+
+async def test_delivery_address_is_trimmed(ctx) -> None:
+    client, _ = ctx
+    await consumer.handle(restaurant_created())
+    body = order_body(delivery_address="  Yıldız Kampüsü  ")
+    response = await client.post(BASE, json=body, headers=CUSTOMER)
+    assert response.status_code == 201, response.text
+    assert response.json()["delivery_address"] == "Yıldız Kampüsü"
