@@ -345,7 +345,7 @@ Sistemde geri dönüş yolu yalnızca müşterinin iptaliydi: restoran siparişi
 Ödevin istediği bölümlere göre düzenlenmiştir.
 
 ### 3.1 Konu tanımı, senaryolar, işlevsel olmayan gereksinimler
-- Kaynak: `docs/requirements.md`. İçinde konu tanımı, 3 aktör, 12 kullanıcı hikâyesi, 8 Given/When/Then senaryosu ve 8 işlevsel olmayan gereksinim var.
+- Kaynak: `docs/requirements.md`. İçinde konu tanımı, 3 aktör, 14 kullanıcı hikâyesi, 10 Given/When/Then senaryosu ve 8 işlevsel olmayan gereksinim var.
 - Her işlevsel olmayan gereksinim için "nasıl karşılanır" sütunu var; raporda gerçekleşen çözümlerle güncellenecek.
 
 ### 3.2 Analiz modeli
@@ -355,7 +355,7 @@ Sistemde geri dönüş yolu yalnızca müşterinin iptaliydi: restoran siparişi
 
 ### 3.3 Tasarım modeli
 - Kaynak: `docs/messaging.md`: Order, Ticket ve Delivery durum makineleri, saga adımları.
-- Diyagramlar: servis bazında aggregate/sınıf diyagramları, durum makineleri, Create Order ve Cancel Order saga sequence diyagramları.
+- Diyagramlar: servis bazında aggregate/sınıf diyagramları, durum makineleri, Create Order, Cancel Order ve Decline Order saga sequence diyagramları.
 - Anlatılacak kitap kavramları: aggregate, domain event, semantic lock, compensatable/pivot/retriable işlemler.
 - Mesajlaşma altyapısı (Aşama 3): mesaj zarfı yapısı (tablo), outbox → polling publisher → Kafka → idempotent consumer akışı için bir sequence diyagramı, lider seçimi (advisory lock) için kısa açıklama. Kaynak: `libs/common/src/fd_common/messaging/`.
 - Teslim garantisi tartışması: at-least-once + idempotent consumer = etkin olarak exactly-once (K52, K53).
@@ -444,6 +444,7 @@ Sistemde geri dönüş yolu yalnızca müşterinin iptaliydi: restoran siparişi
 - `make up` ile tek komutla ayağa kalkış; Traefik panelinde servislerin otomatik keşfi.
 - Mutlu yol: sipariş → saga adımları (Kafka UI'da mesajlar) → onay.
 - Kart reddi → compensation.
+- Restoranın reddi (neden seçerek) → müşteride "Restoran reddetti" ve ödeme iadesi; kuryenin teslimatı bırakması → teslimat diğer kuryeye geçer.
 - İptal ve geç kalmış iptal (semantic lock).
 - Bir servisi durdurup sipariş vermek → servis geri gelince saga'nın tamamlanması.
 - Saga zaman aşımı: consumer servisini durdur → sipariş ~30 sn'de "Reddedildi (SAGA_TIMEOUT)"; accounting'i durdur → sipariş bekler, accounting gelince ödeme önce onaylanıp sonra iade edilir.
