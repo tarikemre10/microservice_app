@@ -17,7 +17,7 @@ Kaynak: Chris Richardson, *Microservices Patterns* (Manning, 2019). Parantez iç
 | # | Karar | Değerlendirilen alternatifler | Gerekçe |
 |---|---|---|---|
 | K1 | Konu: **restoran paket servis sistemi**, kitaptaki FTGO örneği temel alınarak | E-ticaret, sohbet uygulaması | Raporun her bölümünün kitapta karşılığı var (Böl. 2: ayrıştırma, Böl. 4: saga, Böl. 5: aggregate, Böl. 7: CQRS, Böl. 8: gateway, Böl. 11: gözlemlenebilirlik). Önceki CQRS ödevi de FTGO'nun Order History görünümüne dayanıyordu. Elimizdeki e-ticaret projesi sadece CRUD ve senkron REST'ti; sohbet uygulaması ise 5 servise doğal olarak bölünmüyordu. |
-| K2 | `full-stack-fastapi-template` **servis iskeleti (chassis)** olarak kullanılır, olduğu gibi kullanılmaz | Template'in üzerine doğrudan yazmak | Template bir monolit (tek backend, tek DB). Üzerine yazılsaydı sonuç mikroservis olmazdı. Kitabın *Microservice chassis* deseni (s. 379) ortak altyapının bir iskeletten alınmasını önerir. Template MIT lisanslı; raporda ve README'de kaynak gösterilecek. |
+| K2 | `full-stack-fastapi-template` **servis iskeleti (chassis)** olarak kullanılır, olduğu gibi kullanılmaz | Template'in üzerine doğrudan yazmak | Template bir monolit (tek backend, tek DB). Üzerine yazılsaydı sonuç mikroservis olmazdı. Kitabın *Microservice chassis* deseni (s. 379) ortak altyapının bir iskeletten alınmasını önerir. Template MIT lisanslı; README'de ve `THIRD_PARTY_NOTICES.md`'de kaynak gösterildi (K157). |
 | K3 | Ayrı klasör (`microservice_app/`), template'ten seçerek kopyalama | Template klasöründe çalışmak | Yapı uymuyordu (tek backend). Gereksiz dosyaları temizlemek kopyalamaktan uzun sürerdi. Ayrıca kendi katkımız ve template'ten gelen parçalar net ayrışıyor ve kendi git geçmişimiz oluyor. |
 | K4 | Dil: **Python + FastAPI** | Java/Spring Boot, Node.js | Template Python. Daha hızlı geliştirme, arayüz ve Docker kurulumu hazır. 9 günlük süreye uygun. |
 | K5 | Broker: **Kafka (KRaft)** + Kafka UI | RabbitMQ (hocanın örneği) | Event'ler kalıcı bir log'da tutulur. Böylece CQRS görünümü event'ler baştan okunarak yeniden kurulabilir (replay). Partition ve consumer group ile ölçekleme yapılabilir. KRaft modu Zookeeper'a ihtiyaç duymaz. |
@@ -261,6 +261,15 @@ Aşama 15'ten sonra kod ve mimari bir bütün olarak incelendi; bulunan hatalar 
 | K154 | Kafka handler'ları (`handlers.py`, `projections.py`) bu katmanlamaya **dahil edilmedi**: mesaj tarafının giriş noktalarıdır (adapter), transaction'ı chassis yönetir. | Handler'ları da `service.py` üzerinden çalıştırmak | Her handler zaten mesaj başına tek iş yapıyor; değişiklik riski kazancından büyük (kullanıcı kararı). |
 | K155 | Küçük iş kuralları modele/domain'e taşındı: `Ticket.accept(ready_by)` (hazır olma saati ve kabul anı yalnızca ilk kabulde yazılır), restorana gösterilmeyen ticket durumları `HIDDEN_STATES` → `kitchen domain.py`, menü sıralaması `Restaurant.sorted_menu()`. | API'de bırakmak | Kural, kullanıldığı her yerde aynı kalsın. |
 
+### 1.19 Aşama 16 – README, kaynak gösterimi ve temiz kurulum
+
+| # | Karar | Alternatif | Gerekçe |
+|---|---|---|---|
+| K156 | Kod içi comment ve docstring'ler **İngilizce ve kısa**: kodun nedenini anlatanlar (eşzamanlılık, idempotency, saga kuralları) kaldı, kodu tekrar edenler silindi, rapora referanslar (Aşama N, K/S numaraları) çıkarıldı. Kullanıcıya görünen metinler Türkçe kaldı. Yalnızca comment değişti (Python dosyalarının AST'leri docstring hariç aynı). | Türkçe bırakmak | Kod, terimleri (saga, outbox, aggregate) zaten İngilizce; karışık dil okumayı zorlaştırıyordu. Rapor Türkçe olduğu için gerekçeler burada. |
+| K157 | README **İngilizce** (kodla aynı dil); mimari özeti, temiz klondan hızlı başlangıç, servis içi dosya yapısı ve template'ten alınanlarla bizim yazdıklarımızın listesi eklendi. Template'in MIT lisans metni `THIRD_PARTY_NOTICES.md`'de. | Türkçe README; yalnızca bağlantı vermek | MIT, kopyalanan kısımlarla birlikte telif ve izin metninin verilmesini şart koşar. Ayrım K2/K3'te söz verildiği gibi açıkça görünür. |
+| K158 | Frontend bağımlılıkları Makefile'da **ilk kullanımda kurulur**: `frontend/node_modules` hedefi `package-lock.json`'a bağlıdır (`npm ci`), `make test/lint/format/e2e-ui` buna bağlıdır; `e2e-ui` Playwright tarayıcısını da kurar. | README'de "önce npm ci" yazmak | Temiz klonda frontend hedefleri hata veriyordu (S40). Kilit dosyası değişince bağımlılıklar kendiliğinden yenilenir. |
+| K159 | Temiz kurulum, repo geçici bir klasöre klonlanıp mevcut yığın volume'larıyla birlikte silinerek doğrulandı: `make up` → `make seed` → `make test` → `make e2e`. | Var olan klasörde denemek | Compose proje adı sabit (`fooddelivery`, Traefik bu ada göre filtreler); volume'lar silinmezse klon eski veriyi kullanır ve ilk kurulum sorunları görünmez. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -306,6 +315,8 @@ Aşama 15'ten sonra kod ve mimari bir bütün olarak incelendi; bulunan hatalar 
 | S37 | İnceleme | Yalnızca boşluktan oluşan teslimat adresi (`"   "`) API'de kabul ediliyor, boş adresli sipariş oluşuyordu (arayüz engelliyordu). | K151. |
 | S38 | İnceleme | Delivery'de `TicketAccepted`, `RestaurantCreated`'dan önce işlenirse teslimatın restoran adı ve alım adresi boş kalıyordu (aynı durum `OrderCreated` için ele alınmıştı). | `RestaurantCreated` gelince o restoranın eksik teslimatları doldurulur. Test eklendi. |
 | S39 | İnceleme | CI'ın ilk işi altyapısız; altyapı isteyen 141 test sessizce atlanıyordu. E2E işi altyapıyı kuruyor ama bu testleri çalıştırmıyordu. | K152. Doğrulandı: altyapı yokken `REQUIRE_INFRA=1` ile testler hata verir, bayraksız atlanır. |
+| S40 | 16 | Temiz klonda `make e2e-ui` (ve `make test`, `make lint`) `ERR_MODULE_NOT_FOUND` ile düştü: `frontend/node_modules` yoktu, CI'da ise ayrı bir `npm ci` adımı olduğu için fark edilmemişti. | K158. Doğrulandı: klonda `node_modules` silinip `make lint` ilk seferde `npm ci` çalıştırdı, ikinci seferde çalıştırmadı. |
+| S41 | 16 | Klon testinden sonra yığın ana klasörden kaldırılınca bütün servisler `password authentication failed` ile yeniden başladı: volume'lar klonun `.env` şifreleriyle kurulmuştu. Postgres ve Mongo kullanıcıları yalnızca ilk açılışta oluşturulur; `.env` silinip yeniden üretilirse aynı durum oluşur. | `make clean && make up`. README'nin "Troubleshooting" bölümüne yazıldı. Şifreleri her açılışta güncellemek iyileştirme önerisi olarak bırakıldı. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).

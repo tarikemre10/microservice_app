@@ -65,7 +65,7 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 - [x] **15b. Kod incelemesi:** Bulunan hataların düzeltilmesi (compensation, sepet, Kafka saklama süresi, eşzamanlı kayıt, validasyon, CI) ve servis içi katmanların standartlaştırılması (`api.py` / `schemas.py` / `service.py`).
 
 ### Faz 6 – Teslim
-- [ ] **16. README ve temiz kurulum:** Kurulum/çalıştırma rehberi ve template'e kaynak gösterimi. Temiz klondan tek komutla ayağa kalktığı doğrulanır.
+- [x] **16. README ve temiz kurulum:** Kurulum/çalıştırma rehberi ve template'e kaynak gösterimi. Temiz klondan tek komutla ayağa kalktığı doğrulanır.
 - [ ] **17. UML diyagramları:** Use case, analiz domain modeli, tasarım sınıf/aggregate diyagramları, durum makineleri, saga sequence, bileşen ve deployment diyagramları (PlantUML → PNG).
 - [ ] **18. Rapor I (.docx):** Konu tanımı, senaryolar, işlevsel olmayan gereksinimler, analiz modeli.
 - [ ] **19. Rapor II (.docx):** Tasarım modeli, mimari tasarım (bileşenler, desenler, gerekçeler), değerlendirme ve iyileştirme önerileri.

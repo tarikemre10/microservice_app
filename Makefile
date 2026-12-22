@@ -1,6 +1,11 @@
 .PHONY: env up down clean logs ps topics test lint format rebuild-order-history seed dlq consumer-groups test-integration e2e e2e-api e2e-ui
 
-test:
+# Frontend dependencies are installed on first use and again when package-lock.json changes.
+frontend/node_modules: frontend/package-lock.json
+	cd frontend && npm ci --no-audit --no-fund
+	@touch frontend/node_modules
+
+test: frontend/node_modules
 	uv run pytest -q
 	cd frontend && npm test
 
@@ -9,7 +14,7 @@ test:
 test-integration:
 	REQUIRE_INFRA=1 uv run pytest -q
 
-lint:
+lint: frontend/node_modules
 	uv run ruff check .
 	uv run ruff format --check .
 	cd frontend && npm run lint && npm run typecheck
@@ -21,10 +26,10 @@ e2e: e2e-api e2e-ui
 e2e-api:
 	uv run pytest tests/e2e -q -o addopts="--import-mode=prepend"
 
-e2e-ui:
-	cd frontend && npx playwright test
+e2e-ui: frontend/node_modules
+	cd frontend && npx playwright install chromium && npx playwright test
 
-format:
+format: frontend/node_modules
 	uv run ruff check --fix .
 	uv run ruff format .
 	cd frontend && npm run format
