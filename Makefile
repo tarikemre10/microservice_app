@@ -4,8 +4,8 @@ test:
 	uv run pytest -q
 	cd frontend && npm test
 
-# Servis/entegrasyon testleri, altyapı (make up) zorunlu: Postgres/Kafka/Mongo testleri atlanmaz,
-# altyapıya ulaşılamazsa başarısız olur. `make test` ise altyapı yoksa bu testleri atlar.
+# Service/integration tests against the running stack (make up): infra tests fail instead of being
+# skipped when infra is unreachable. `make test` skips them.
 test-integration:
 	REQUIRE_INFRA=1 uv run pytest -q
 
@@ -14,8 +14,8 @@ lint:
 	uv run ruff format --check .
 	cd frontend && npm run lint && npm run typecheck
 
-# Uçtan uca testler: çalışan yığına (make up) gateway üzerinden gider; kendi verisini üretir.
-# importlib kipi test dizinini sys.path'e eklemez; e2e yardımcı modülü (support.py) için prepend.
+# End-to-end tests through the gateway against the running stack; each run creates its own data.
+# Importlib mode does not add the test dir to sys.path; prepend is needed for support.py.
 e2e: e2e-api e2e-ui
 
 e2e-api:
@@ -29,7 +29,7 @@ format:
 	uv run ruff format .
 	cd frontend && npm run format
 
-# .env yoksa .env.example'dan üretir; her "changeme" değeri rastgele bir şifre olur.
+# Creates .env from .env.example if missing; every "changeme" becomes a random secret.
 env:
 	@if [ -f .env ]; then echo ".env zaten var, dokunulmadı."; else \
 		while IFS= read -r line; do \
@@ -43,7 +43,7 @@ up: env
 down:
 	docker compose down
 
-# Volume'larla birlikte siler (tüm veriler gider).
+# Also removes volumes (all data is lost).
 clean:
 	docker compose down -v --remove-orphans
 
@@ -56,24 +56,25 @@ ps:
 topics:
 	docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe
 
-# Demo verisi: 3 restoran (menüleriyle), 2 müşteri, 2 kurye. Gateway üzerinden; tekrar çalıştırılabilir.
+# Demo data: 3 restaurants with menus, 2 customers, 2 couriers. Goes through the gateway;
+# rerunnable.
 seed:
 	uv run python scripts/seed.py
 
-# Dead letter topic'teki mesajlar, dlq.* header'larıyla (hangi consumer, neden).
+# Messages in the dead letter topic with their dlq.* headers (which consumer, why).
 dlq:
 	docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
 		--topic dead-letters --from-beginning --timeout-ms 3000 \
 		--property print.headers=true --property print.timestamp=true 2>/dev/null || true
 
-# Consumer group'lar: hangi kopya hangi partition'ı okuyor, gecikme (lag).
+# Consumer groups: partition assignment and lag.
 consumer-groups:
 	docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
 		--describe --all-groups
 
-# Order History okuma modelini Kafka'daki event'lerden baştan kurar (CQRS replay):
-# servisi durdurur, Mongo koleksiyonunu siler, consumer group offset'lerini başa alır, başlatır.
-# Event topic'leri süresiz saklanır (infra/kafka/create-topics.sh): replay tüm geçmişi kurar.
+# Rebuilds the Order History read model from Kafka events (CQRS replay): stops the service, drops
+# the Mongo collection, resets the consumer group offsets and starts it again. Event topics have
+# infinite retention (infra/kafka/create-topics.sh), so the full history is replayed.
 rebuild-order-history:
 	docker compose stop order-history
 	docker compose exec -T mongo sh -c 'mongosh --quiet -u root -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin order_history --eval "db.orders.drop()"'

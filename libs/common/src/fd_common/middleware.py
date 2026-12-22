@@ -15,10 +15,10 @@ logger = logging.getLogger("fd.request")
 
 
 class CorrelationIdMiddleware:
-    """Gelen X-Request-ID'yi kullanır ya da üretir; log'lara ve cevaba ekler, isteği loglar
-    ve HTTP metriklerini (istek sayısı, süre) kaydeder.
+    """Uses the incoming X-Request-ID or generates one; adds it to logs and the response, logs the
+    request and records HTTP metrics (count, duration).
 
-    Saf ASGI middleware: contextvar endpoint ile aynı context'te kalır.
+    Pure ASGI middleware, so the contextvar stays in the same context as the endpoint.
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -51,7 +51,7 @@ class CorrelationIdMiddleware:
         finally:
             path = scope["path"]
             duration = time.perf_counter() - start
-            # Healthcheck'ler ve Prometheus kazımaları sürekli gelir: loglanmaz, sayılmaz.
+            # Healthchecks and Prometheus scrapes are frequent: not logged, not counted.
             internal = "/health/" in path or path == "/metrics"
             if not internal:
                 record_metrics(scope["method"], route, status, duration)
@@ -73,11 +73,11 @@ class CorrelationIdMiddleware:
 
 
 def route_template(scope: Scope) -> str:
-    """İsteğin eşleştiği route şablonu (ör. /api/orders/{order_id}).
+    """Route template the request matched (e.g. /api/orders/{order_id}).
 
-    Etiket olarak gerçek yol değil şablon kullanılır; eşleşmeyen yollar tek etikette toplanır,
-    yoksa her farklı id ya da rastgele URL Prometheus'ta yeni bir seri açar. Çözümleme
-    OpenTelemetry'ninkiyle aynıdır: metrik etiketi ile span adı birbirini tutar.
+    The template is used as the label instead of the real path, and unmatched paths share one
+    label; otherwise every id or random URL would create a new Prometheus series. Resolved the
+    same way as OpenTelemetry, so metric labels and span names match.
     """
     return _get_route_details(scope) or "unmatched"
 

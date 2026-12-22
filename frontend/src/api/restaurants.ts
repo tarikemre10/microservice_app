@@ -1,6 +1,6 @@
 import { api } from "./http"
 
-// Para alanları API'den metin olarak gelir ("90.50"): kayan nokta hatası olmasın.
+// Money fields come from the API as strings ("90.50") to avoid floating point errors.
 export type MenuItem = { id: string; name: string; price: string }
 
 export type RestaurantSummary = {
@@ -26,12 +26,13 @@ export type RestaurantCreate = {
   menu: MenuItemIn[]
 }
 
-/** Restoran sahibinin uçları. `mine` 404 dönerse kullanıcının henüz restoranı yoktur. */
+/** Restaurant owner endpoints. `mine` returns 404 when the user has no restaurant yet. */
 export const myRestaurantApi = {
   get: () => api<RestaurantDetail>("/restaurants/mine"),
   create: (body: RestaurantCreate) =>
     api<RestaurantDetail>("/restaurants", { body }),
-  // Menü tamamen değiştirilir: id'li ürün güncellenir, id'siz eklenir, listede olmayan silinir.
+  // Replaces the whole menu: items with an id are updated, without an id added, missing ones
+  // deleted.
   reviseMenu: (id: string, menu: MenuItemIn[]) =>
     api<RestaurantDetail>(`/restaurants/${id}/menu`, {
       method: "PUT",

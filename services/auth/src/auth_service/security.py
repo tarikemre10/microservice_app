@@ -1,4 +1,4 @@
-"""Parola hash ve JWT. full-stack-fastapi-template'in core/security.py dosyasından uyarlandı."""
+"""Password hashing and JWT, adapted from full-stack-fastapi-template's core/security.py."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -9,12 +9,12 @@ from pwdlib.hashers.argon2 import Argon2Hasher
 
 ALGORITHM = "HS256"
 
-# argon2id, OWASP minimum parametreleri (19 MiB, 2 tur). Varsayılan 64 MiB, 192 MB'lık
-# container sınırında eşzamanlı girişlerde belleği zorlardı.
+# argon2id with OWASP minimum parameters (19 MiB, 2 passes). The default 64 MiB would strain the 192
+# MB container limit under concurrent logins.
 password_hash = PasswordHash((Argon2Hasher(memory_cost=19 * 1024, time_cost=2, parallelism=1),))
 
-# Kullanıcı yokken de hash doğrulaması yapılır; böylece yanıt süresinden e-postanın
-# kayıtlı olup olmadığı anlaşılamaz.
+# Verify a hash even when the user does not exist, so response time does not reveal whether the
+# email is registered.
 DUMMY_HASH = password_hash.hash("dummy-password-for-timing")
 
 
@@ -37,7 +37,7 @@ class InvalidTokenError(Exception):
 
 
 def decode_token(token: str, secret: str) -> CurrentUser:
-    """Token'ı doğrular (imza + süre) ve içindeki kullanıcıyı döner."""
+    """Validates the token (signature + expiry) and returns its user."""
     try:
         payload = jwt.decode(token, secret, algorithms=[ALGORITHM], options={"require": ["exp"]})
         return CurrentUser(id=payload["sub"], role=Role(payload["role"]))

@@ -4,7 +4,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vitest/config"
 
-// Geliştirmede API istekleri gateway'e (Traefik) gider: aynı origin, CORS gerekmez.
+// In development API requests go to the gateway (Traefik): same origin, no CORS.
 const gateway = process.env.GATEWAY_URL ?? "http://localhost:8085"
 
 export default defineConfig({

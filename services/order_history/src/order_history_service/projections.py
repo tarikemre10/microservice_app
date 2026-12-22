@@ -1,13 +1,14 @@
-"""Event'leri MongoDB okuma modeline (orders koleksiyonu, `_id` = orderId) yansıtır.
+"""Projects events into the MongoDB read model (orders collection, `_id` = orderId).
 
-**Idempotency (K105):** Compose'daki Mongo tek node'dur; çok dokümanlı transaction yoktur.
-Bu yüzden Postgres'teki `processed_messages` yerine işlenen mesaj id'leri dokümanın kendisinde
-(`applied`) tutulur ve her event **tek bir** `update_one` ile uygulanır:
+Idempotency: Mongo in compose is a single node without multi-document transactions. So
+instead of a `processed_messages` table the processed message ids are kept in the document
+itself (`applied`) and each event is applied with a single `update_one`:
 
-    filtre: {_id: orderId, applied: {$ne: messageId}}   (upsert)
+    filter: {_id: orderId, applied: {$ne: messageId}}   (upsert)
 
-Tek doküman güncellemesi Mongo'da atomiktir. Mesaj daha önce işlendiyse filtre eşleşmez,
-upsert aynı `_id` ile yeni doküman eklemeye çalışır ve DuplicateKeyError alır → "tekrar".
+A single-document update is atomic in Mongo. If the message was already applied the filter
+does not match, the upsert tries to insert the same `_id` and gets DuplicateKeyError ->
+"duplicate".
 """
 
 import logging
@@ -26,7 +27,7 @@ logger = logging.getLogger("order_history")
 
 
 def _fields(event: Envelope) -> dict[str, Any]:
-    """Event'e özgü `$set` alanları (durumlar `$max` ile ayrıca yazılır)."""
+    """Event-specific `$set` fields (states are written separately with `$max`)."""
     p = event.payload
     match event.type:
         case "OrderCreated":
@@ -49,7 +50,7 @@ def _fields(event: Envelope) -> dict[str, Any]:
 
 
 async def apply_event(orders: AsyncCollection, event: Envelope) -> bool:
-    """Event'i okuma modeline uygular; daha önce uygulandıysa False döner."""
+    """Applies the event to the read model; returns False if it was already applied."""
     field, stage = EVENT_STAGES[event.type]
     order_id = event.payload["orderId"]
     try:
@@ -69,7 +70,7 @@ async def apply_event(orders: AsyncCollection, event: Envelope) -> bool:
 
 
 class ProjectionConsumer(BaseMessageConsumer):
-    """Order History consumer'ı: idempotency Mongo'da, tek doküman güncellemesiyle (K105)."""
+    """Order History consumer: idempotency in Mongo with a single-document update."""
 
     def __init__(self) -> None:
         super().__init__(GROUP_ID, TOPICS)
@@ -81,8 +82,8 @@ class ProjectionConsumer(BaseMessageConsumer):
         self.orders = orders
 
     def is_transient(self, exc: BaseException) -> bool:
-        # Mongo'ya ulaşılamıyor (AutoReconnect, ServerSelectionTimeout, NetworkTimeout):
-        # mesaj kaybolmasın, Mongo gelene kadar beklenir.
+        # Mongo is unreachable (AutoReconnect, ServerSelectionTimeout, NetworkTimeout): do not lose
+        # the message, wait until Mongo is back.
         return isinstance(exc, ConnectionFailure) or super().is_transient(exc)
 
     async def _process(self, envelope: Envelope, handler: Any) -> bool:

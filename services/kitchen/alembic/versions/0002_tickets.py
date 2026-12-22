@@ -1,4 +1,4 @@
-"""tickets, ticket_line_items ve restoran sahipliği kopyası tabloları
+"""tickets, ticket_line_items and restaurant ownership copy tables
 
 Revision ID: 0002
 Revises: 0001

@@ -1,4 +1,4 @@
-"""Ticket durum makinesi (DB'siz unit testler)."""
+"""Ticket state machine (unit tests without a DB)."""
 
 from itertools import product
 
@@ -29,7 +29,7 @@ def test_repeating_an_action_is_a_no_op() -> None:
 
 def test_every_other_transition_is_rejected() -> None:
     invalid = [(s, a) for s, a in product(S, A) if (s, a) not in TRANSITIONS and TARGET[a] != s]
-    assert invalid  # tablo dışında kalan çok sayıda kombinasyon var
+    assert invalid  # many combinations are outside the table
     for state, action in invalid:
         with pytest.raises(UnsupportedStateTransition):
             apply(state, action)
@@ -42,7 +42,7 @@ def test_accepted_ticket_cannot_be_cancelled(state) -> None:
 
 
 def test_cancel_pending_ticket_cannot_be_accepted() -> None:
-    """Semantic lock: iptal sürerken restoran siparişi kabul edemez."""
+    """Semantic lock: the restaurant cannot accept while cancelling."""
     with pytest.raises(UnsupportedStateTransition):
         apply(S.CANCEL_PENDING, A.ACCEPT)
 

@@ -1,4 +1,4 @@
-"""restaurants ve menu_items tabloları
+"""restaurants and menu_items tables
 
 Revision ID: 0002
 Revises: 0001

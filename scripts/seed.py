@@ -1,11 +1,11 @@
-"""Demo verisi (Aşama 12): `make seed`.
+"""Demo data: `make seed`.
 
-Her şey gateway üzerinden, gerçek kullanıcı gibi yapılır: kayıt → giriş → restoran/menü →
-kurye müsaitliği. Böylece `UserRegistered` ve `RestaurantCreated` event'leri Consumer, Order,
-Kitchen ve Delivery'deki kopyalara normal yoldan ulaşır.
+Everything goes through the gateway like a real user: register -> login -> restaurant/menu ->
+courier availability. UserRegistered and RestaurantCreated events reach the replicas in
+Consumer, Order, Kitchen and Delivery the normal way.
 
-Tekrar çalıştırmak güvenlidir: kayıtlı e-posta (409) ve restoranı olan sahip atlanır.
-Gateway adresi: GATEWAY_URL (varsayılan http://localhost:8085).
+Safe to rerun: registered emails (409) and owners that already have a restaurant are skipped.
+Gateway address: GATEWAY_URL (default http://localhost:8085).
 """
 
 import asyncio
@@ -64,7 +64,7 @@ COURIERS = [("ali.kurye@example.com", "Ali Kaya"), ("zeynep.kurye@example.com", 
 
 
 async def request(client: httpx.AsyncClient, method: str, url: str, **kwargs) -> httpx.Response:
-    """Gateway'in rate limit'ine (429) takılırsa söylenen süre kadar bekleyip yeniden dener."""
+    """Waits `Retry-After` and retries when the gateway rate limit (429) is hit."""
     while True:
         response = await client.request(method, url, **kwargs)
         if response.status_code != 429:
@@ -91,7 +91,7 @@ async def login(client: httpx.AsyncClient, email: str) -> dict[str, str]:
 
 
 async def until_ok(call, attempts: int = 30) -> httpx.Response:
-    """Kopyalara event'le ulaşan veri için (ör. kurye Delivery'ye henüz gelmedi) bekler."""
+    """Waits for data that reaches replicas via events (e.g. the courier is not in Delivery yet)."""
     for _ in range(attempts):
         response = await call()
         if response.status_code == 200:
@@ -104,7 +104,7 @@ SERVICES = ("auth", "restaurants", "consumers", "delivery")
 
 
 async def wait_for_gateway(client: httpx.AsyncClient, limit_seconds: float = 60) -> None:
-    """`make up`'tan hemen sonra Traefik servisleri health check'le havuza almış olmayabilir."""
+    """Right after `make up` Traefik may not have added the services to the pool yet."""
     deadline = asyncio.get_running_loop().time() + limit_seconds
     for service in SERVICES:
         while True:

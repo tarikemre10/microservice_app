@@ -1,4 +1,4 @@
-"""Order servisi: menü kopyası handler'ları ve sipariş API'si (Kafka'sız, gerçek Postgres)."""
+"""Order: menu copy handlers and order API (no Kafka, real Postgres)."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -68,7 +68,7 @@ async def replica_menu(db: Database) -> dict[str, tuple[str, str]]:
 
 
 async def outbox(db: Database, kind: str | None = None) -> list[OutboxMessage]:
-    """Outbox'taki mesajlar; `kind` verilirse yalnızca event/command."""
+    """Messages in the outbox; only events/commands if `kind` is given."""
     query = select(OutboxMessage).order_by(OutboxMessage.id)
     if kind:
         query = query.where(OutboxMessage.kind == kind)
@@ -89,15 +89,15 @@ def order_body(**overrides: Any) -> dict[str, Any]:
     return body | overrides
 
 
-# --------------------------------------------------------------------------- menü kopyası
+# --- menu copy ---
 
 
 async def test_restaurant_created_builds_replica_idempotently(ctx) -> None:
     _, db = ctx
     event = restaurant_created()
     assert await consumer.handle(event)
-    assert not await consumer.handle(event)  # aynı mesaj tekrar → atlanır
-    assert await consumer.handle(restaurant_created())  # farklı message_id, aynı içerik
+    assert not await consumer.handle(event)  # same message again -> skipped
+    assert await consumer.handle(restaurant_created())  # another message_id, same content
     assert await replica_menu(db) == {
         "m-lahmacun": ("Lahmacun", "90.50"),
         "m-ayran": ("Ayran", "25.00"),
@@ -126,7 +126,7 @@ async def test_menu_revised_for_unknown_restaurant_is_ignored(ctx) -> None:
         assert (await session.scalars(select(ReplicaRestaurant))).all() == []
 
 
-# --------------------------------------------------------------------------- sipariş API'si
+# --- order API ---
 
 
 async def test_create_order_requires_customer(ctx) -> None:
@@ -144,7 +144,7 @@ async def test_create_order_happy_path(ctx) -> None:
     assert response.status_code == 201, response.text
     order = response.json()
     assert order["state"] == "APPROVAL_PENDING"
-    assert order["total"] == "206.00"  # fiyatlar menü kopyasından
+    assert order["total"] == "206.00"  # prices from the menu copy
     assert order["card_last4"] == "1111"
     assert order["restaurant_name"] == "Lezzet Durağı"
     assert [(li["name"], li["quantity"]) for li in order["line_items"]] == [
@@ -171,7 +171,7 @@ async def test_create_order_happy_path(ctx) -> None:
         "total": "206.00",
         "deliveryAddress": "Yıldız Kampüsü, Beşiktaş",
     }
-    # Tam kart numarası hiçbir yerde yok: ne event'te ne de sipariş tablosunda.
+    # The full card number is nowhere: neither in the event nor in the orders table.
     assert "4111111111111111" not in str(message.value)
     async with db.session_factory() as session:
         stored = await session.get(Order, order["id"])
@@ -186,7 +186,7 @@ async def test_client_cannot_set_prices(ctx) -> None:
     client, _ = ctx
     await consumer.handle(restaurant_created())
     body = order_body()
-    body["line_items"][0]["price"] = "0.01"  # bilinmeyen alan yok sayılır
+    body["line_items"][0]["price"] = "0.01"  # unknown fields are ignored
     response = await client.post(BASE, json=body, headers=CUSTOMER)
     assert response.json()["total"] == "206.00"
 
@@ -210,12 +210,12 @@ async def test_invalid_order_is_rejected_without_event(ctx, overrides, code) -> 
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"card_number": "4111 1111 1111"},  # 12 hane
+        {"card_number": "4111 1111 1111"},  # 12 digits
         {"card_number": "4111-1111-1111-abcd"},
         {"line_items": []},
         {"line_items": [{"menu_item_id": "m-ayran", "quantity": 0}]},
         {"delivery_address": ""},
-        {"delivery_address": "   \t "},  # yalnızca boşluk
+        {"delivery_address": "   \t "},  # whitespace only
     ],
 )
 async def test_malformed_request_is_rejected(ctx, overrides) -> None:
@@ -239,15 +239,15 @@ async def test_idempotency_key_prevents_duplicate_orders(ctx) -> None:
     second = await client.post(BASE, json=order_body(), headers=headers)
     assert (first.status_code, second.status_code) == (201, 200)
     assert first.json() == second.json()
-    # Aynı anahtar başka müşteride ayrı siparişe karşılık gelir.
+    # The same key for another customer maps to a separate order.
     other = await client.post(
         BASE, json=order_body(), headers=as_user("c-2", "customer") | {"Idempotency-Key": "k-1"}
     )
     assert other.status_code == 201
-    # Anahtarsız istekler her seferinde yeni sipariş açar.
+    # Requests without a key always create a new order.
     assert (await client.post(BASE, json=order_body(), headers=CUSTOMER)).status_code == 201
     assert [m.type for m in await outbox(db, "event")] == ["OrderCreated"] * 3
-    # Her sipariş için bir saga başlar (ilk komut VerifyConsumer).
+    # Each order starts a saga (first command VerifyConsumer).
     assert [m.type for m in await outbox(db, "command")] == ["VerifyConsumer"] * 3
 
 

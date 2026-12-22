@@ -19,7 +19,7 @@ Hook = Callable[[FastAPI], Awaitable[None]]
 
 
 def consumers_alive(consumers: list[BaseMessageConsumer]):
-    """Readiness: bir consumer'ın döngüsü çöktüyse servis mesaj işleyemez, hazır değildir."""
+    """Readiness: a crashed consumer loop means the service cannot process messages."""
 
     async def check() -> None:
         dead = [c.group_id for c in consumers if not c.is_running]
@@ -37,11 +37,11 @@ def create_app(
     on_shutdown: Iterable[Hook] = (),
     readiness_checks: dict[str, ReadinessCheck] | None = None,
 ) -> FastAPI:
-    """Bir servisin FastAPI uygulamasını chassis ile birlikte kurar.
+    """Builds a service's FastAPI app together with the chassis.
 
-    Log, correlation id, izleme (OpenTelemetry), metrikler, health uçları, DB bağlantısı,
-    Kafka producer, outbox publisher ve consumer'ların yaşam döngüsü burada bağlanır; servis
-    yalnızca kendi router'larını, consumer'larını ve hook'larını verir.
+    Wires logging, correlation ids, tracing, metrics, health endpoints, the DB, the Kafka
+    producer, the outbox publisher and the consumer lifecycle. The service only provides its
+    routers, consumers and hooks.
     """
     configure_logging(settings.SERVICE_NAME, settings.LOG_LEVEL)
     set_service_name(settings.SERVICE_NAME)
@@ -59,7 +59,7 @@ def create_app(
             app.state.readiness_checks.setdefault("database", db.ping)
             instrument_engine(db.engine)
 
-        # Servis hook'ları önce: consumer'ların ihtiyaç duyduğu bağlantılar (ör. Mongo) hazır olsun.
+        # Service hooks first, so connections needed by consumers (e.g. Mongo) are ready.
         for hook in startup_hooks:
             await hook(app)
 
@@ -90,7 +90,7 @@ def create_app(
                 if publisher is not None:
                     await publisher.stop()
                 await producer.stop()
-            # Hook'lar açılışın tersi sırayla: consumer'lar durduktan sonra bağlantılar kapanır.
+            # Hooks in reverse order: connections close after the consumers have stopped.
             for hook in reversed(shutdown_hooks):
                 await hook(app)
             if db is not None:
@@ -106,7 +106,7 @@ def create_app(
     )
     app.add_middleware(CorrelationIdMiddleware)
     setup_tracing(app, settings)
-    # /metrics önekin dışında: Traefik yalnızca API_PREFIX'i yönlendirir, dışarıya açılmaz.
+    # /metrics is outside the prefix: Traefik only routes API_PREFIX, so it is not public.
     app.include_router(metrics_router())
     app.include_router(health_router(), prefix=prefix)
     for router in routers:

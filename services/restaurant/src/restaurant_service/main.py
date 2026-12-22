@@ -14,5 +14,5 @@ async def close_cache(app: FastAPI) -> None:
     await app.state.cache.close()
 
 
-# Redis readiness kontrolüne bilerek eklenmez: cache düşse de servis DB'den çalışır.
+# Redis is deliberately not a readiness check: the service works from the DB if the cache is down.
 app = create_app(settings, routers=[router], on_startup=[open_cache], on_shutdown=[close_cache])

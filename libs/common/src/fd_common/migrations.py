@@ -1,6 +1,6 @@
-"""Servis migration'larının çağırdığı ortak tablo tanımları (outbox, processed_messages).
+"""Shared table definitions (outbox, processed_messages) used by service migrations.
 
-Kolonlar fd_common.messaging.outbox modelleriyle birebir aynıdır.
+Columns match the fd_common.messaging.outbox models exactly.
 """
 
 import sqlalchemy as sa

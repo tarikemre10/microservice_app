@@ -1,4 +1,4 @@
-"""Order domain'i: durum makinesi ve sipariş kuralları (DB'siz unit testler)."""
+"""Order domain: state machine and order rules (unit tests without a DB)."""
 
 from decimal import Decimal
 from itertools import product
@@ -22,7 +22,7 @@ from order_service.models import Order
 
 S, A = OrderState, OrderAction
 
-# --------------------------------------------------------------------------- durum makinesi
+# --- state machine ---
 
 
 @pytest.mark.parametrize(
@@ -59,7 +59,7 @@ def test_order_model_methods_follow_state_machine() -> None:
     order.approve()
     order.begin_cancel()
     assert order.order_state is S.CANCEL_PENDING
-    order.undo_cancel()  # iptal reddedildi (ticket kabul edilmiş)
+    order.undo_cancel()  # cancellation rejected (ticket accepted)
     assert order.order_state is S.APPROVED
     order.begin_cancel()
     order.confirm_cancel()
@@ -75,10 +75,10 @@ def test_reject_records_reason_and_cannot_be_approved_later() -> None:
     with pytest.raises(UnsupportedStateTransition):
         order.approve()
     with pytest.raises(UnsupportedStateTransition):
-        Order(state=S.APPROVAL_PENDING).begin_cancel()  # onaylanmamış sipariş iptal edilemez
+        Order(state=S.APPROVAL_PENDING).begin_cancel()  # an unapproved order cannot be cancelled
 
 
-# --------------------------------------------------------------------------- sipariş kuralları
+# --- order rules ---
 
 MENU = RestaurantMenu(
     id="r-1",

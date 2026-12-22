@@ -79,7 +79,7 @@ function MyRestaurant() {
       <Card>
         <CardContent>
           <RestaurantForm
-            // Kayıttan sonra form sunucunun döndürdüğü (id'li) menüyle yeniden kurulur.
+            // After saving, the form is rebuilt from the menu returned by the server (with ids).
             key={
               existing
                 ? `edit-${existing.menu.map((m) => m.id).join()}`

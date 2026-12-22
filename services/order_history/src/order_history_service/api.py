@@ -1,7 +1,4 @@
-"""Order History'nin HTTP uçları (findOrderHistory, getOrderDetails). Yalnızca müşteri rolü.
-
-Yalnızca HTTP katmanıdır: sorguyu service.py'ye bırakır, dokümanı schemas ile cevaba çevirir.
-"""
+"""HTTP endpoints of Order History (findOrderHistory, getOrderDetails). Customer role only."""
 
 from typing import Annotated
 
@@ -30,7 +27,7 @@ async def find_order_history(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[OrderHistoryItem]:
-    """Müşterinin siparişleri, en yeni önce."""
+    """The customer's orders, newest first."""
     docs = await service.find_history(orders, user.id, limit, offset)
     return [OrderHistoryItem.from_doc(doc) for doc in docs]
 

@@ -1,8 +1,8 @@
 import { defineConfig, devices } from "@playwright/test"
 
 /**
- * Arayüz duman testi: çalışan compose yığınına (gateway) karşı koşar; `make up` gerekir.
- * Ayrıntılı senaryolar API düzeyinde (tests/e2e, pytest).
+ * UI smoke test against the running compose stack (gateway); needs `make up`.
+ * Detailed scenarios are tested at API level (tests/e2e, pytest).
  */
 export default defineConfig({
   testDir: "./e2e",

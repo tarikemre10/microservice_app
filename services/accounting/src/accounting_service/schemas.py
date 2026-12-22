@@ -1,5 +1,3 @@
-"""Accounting servisinin HTTP şemaları ve ORM → cevap dönüşümü."""
-
 from datetime import datetime
 from decimal import Decimal
 

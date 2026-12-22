@@ -1,5 +1,3 @@
-"""Order servisinin HTTP şemaları (istek/cevap modelleri) ve ORM → cevap dönüşümü."""
-
 import re
 from datetime import datetime
 from decimal import Decimal
@@ -11,7 +9,7 @@ from order_service.domain import MAX_QUANTITY, OrderState
 from order_service.models import Order
 
 _CARD_SEPARATORS = re.compile(r"[\s-]")
-# Kırpıldıktan sonra boş olamaz: "   " adresi 422 alır.
+# Cannot be empty after stripping: an address of "   " gets 422.
 Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
@@ -24,7 +22,7 @@ class OrderCreate(BaseModel):
     restaurant_id: str = Field(min_length=1, max_length=36)
     line_items: list[LineItemIn] = Field(min_length=1, max_length=50)
     delivery_address: Address
-    # Yalnızca doğrulanır ve son 4 hanesi alınır; tam numara hiçbir yerde saklanmaz.
+    # Only validated and reduced to the last 4 digits; the full number is never stored.
     card_number: str = Field(max_length=32)
 
     @field_validator("card_number")

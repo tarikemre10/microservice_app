@@ -1,9 +1,9 @@
-"""Müşterinin gördüğü sipariş durumu (docs/messaging.md §7). Saf Python, DB'siz test edilir.
+"""Order status shown to the customer (docs/messaging.md §7). Pure Python, tested without a DB.
 
-Okuma modeli üç kaynağın ilerlemesini ayrı alanlarda **sıra numarası** olarak tutar
-(`orderRank`, `ticketRank`, `deliveryRank`). Numaralar yalnızca `$max` ile artar: farklı
-topic'lerden sırasız ya da geç gelen bir event durumu geri alamaz. Gösterilen durum, ulaşılan
-en ileri aşamadır; kurye bilgisi hazırlıkla paralel ilerlediği için ayrı bir alandır.
+The read model stores the progress of three sources as rank numbers in separate fields
+(`orderRank`, `ticketRank`, `deliveryRank`). Ranks only grow via `$max`, so an out-of-order or
+late event from another topic cannot move the status back. The shown status is the furthest
+stage reached; courier info progresses in parallel with preparation, so it is a separate field.
 """
 
 from collections.abc import Mapping
@@ -15,8 +15,8 @@ from typing import Any
 class OrderStage(IntEnum):
     APPROVAL_PENDING = 1  # OrderCreated
     APPROVED = 2
-    REJECTED = 3  # yalnızca APPROVAL_PENDING'den gelir
-    CANCELLED = 4  # yalnızca APPROVED'dan gelir
+    REJECTED = 3  # only from APPROVAL_PENDING
+    CANCELLED = 4  # only from APPROVED
 
 
 class TicketStage(IntEnum):
@@ -32,7 +32,7 @@ class DeliveryStage(IntEnum):
     DELIVERED = 4
 
 
-# Event → hangi alanın hangi aşamaya ulaştığı.
+# Event -> which field reaches which stage.
 EVENT_STAGES: Mapping[str, tuple[str, IntEnum]] = {
     "OrderCreated": ("orderRank", OrderStage.APPROVAL_PENDING),
     "OrderApproved": ("orderRank", OrderStage.APPROVED),
@@ -59,7 +59,7 @@ LABELS: Mapping[str, str] = {
     "DELIVERED": "Teslim edildi",
 }
 
-# Ana duruma katkı veren aşamalar, ilerleme sırasıyla (§7 tablosu). Kurye ataması dahil değil.
+# Stages of the main status in progress order (§7 table). Courier assignment is not included.
 _PROGRESS = [
     "APPROVAL_PENDING",
     "APPROVED",
@@ -75,7 +75,7 @@ _PROGRESS = [
 class DisplayStatus:
     code: str
     label: str
-    courier: str | None  # "Kurye bekleniyor" / "Kurye: Ali" / None (teslimat yok)
+    courier: str | None  # "Kurye bekleniyor" / "Kurye: Ali" / None (no delivery)
 
 
 def _stage(enum: type[IntEnum], rank: int | None) -> str | None:
@@ -93,7 +93,7 @@ def display_status(view: Mapping[str, Any]) -> DisplayStatus:
         reached = [order, ticket]
         if delivery in ("PICKED_UP", "DELIVERED"):
             reached.append(delivery)
-        # OrderCreated henüz gelmemiş olsa da diğer event'lerden ilerleme görünür.
+        # Progress is visible from other events even before OrderCreated arrives.
         code = max((s for s in reached if s), key=_PROGRESS.index, default="APPROVAL_PENDING")
 
     if delivery is None or order in ("REJECTED", "CANCELLED"):

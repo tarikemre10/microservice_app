@@ -1,16 +1,16 @@
-"""Cancel Order Saga (docs/messaging.md §4). Semantic lock: iptal sürerken sipariş ve ticket
-CANCEL_PENDING durumunda kilitlidir; bu sırada restoran siparişi kabul edemez.
+"""Cancel Order Saga (docs/messaging.md §4). Semantic lock: while cancelling, the order and
+the ticket are locked in CANCEL_PENDING, so the restaurant cannot accept the order.
 
-| # | Servis     | İşlem                    | Compensation               | Tür           |
+| # | Service    | Action                   | Compensation               | Type          |
 |---|------------|--------------------------|----------------------------|---------------|
-| 1 | order      | sipariş CANCEL_PENDING   | sipariş APPROVED'a döner   | compensatable |
+| 1 | order      | order CANCEL_PENDING     | order back to APPROVED     | compensatable |
 | 2 | kitchen    | BeginCancelTicket        | –                          | pivot         |
 | 3 | accounting | ReverseAuthorization     | –                          | retriable     |
 | 4 | kitchen    | ConfirmCancelTicket      | –                          | retriable     |
-| 5 | order      | sipariş CANCELLED        | –                          | retriable     |
+| 5 | order      | order CANCELLED          | –                          | retriable     |
 
-Zaman aşımında bütün komutlar yeniden gönderilir (varsayılan `RETRY`): iptal müşterinin
-isteğidir, sipariş CANCEL_PENDING kilidinde kalır ve katılımcı geri gelince tamamlanır.
+On timeout every command is resent (default `RETRY`): the customer asked to cancel, the order
+stays locked in CANCEL_PENDING and completes when the participant is back.
 """
 
 from order_service import events
@@ -24,11 +24,11 @@ def _order_id(ctx: SagaContext) -> dict:
 
 
 def _begin_cancel(ctx: SagaContext) -> None:
-    ctx.order.begin_cancel()  # APPROVED değilse UnsupportedStateTransition → API 409 döner
+    ctx.order.begin_cancel()  # UnsupportedStateTransition if not APPROVED -> API returns 409
 
 
 def _undo_cancel(ctx: SagaContext) -> None:
-    # Restoran siparişi kabul etmiş (TICKET_ALREADY_ACCEPTED): müşteri nedeni görebilir.
+    # The restaurant already accepted (TICKET_ALREADY_ACCEPTED): the customer can see the reason.
     ctx.order.undo_cancel(ctx.failure_reason)
 
 

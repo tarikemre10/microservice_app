@@ -1,4 +1,4 @@
-"""E2E testlerinin yardımcıları: gateway istemcisi, bekleme, sipariş akışı adımları."""
+"""E2E helpers: gateway client, waiting, order flow steps."""
 
 from __future__ import annotations
 
@@ -27,13 +27,13 @@ MINIMUM = "50.00"
 
 
 def eventually[T](fn: Callable[[], T | None], timeout: float = 30, what: str = "") -> T:
-    """Event'le gelen durumu (saga, CQRS kopyası) bekler; `fn` None dışında değer dönünce biter."""
+    """Waits for state that arrives via events (saga, CQRS copy) until `fn` returns non-None."""
     deadline = time.monotonic() + timeout
     last: Any = None
     while time.monotonic() < deadline:
         try:
             result = fn()
-        except AssertionError as exc:  # fn içindeki assert'ler "henüz değil" demek
+        except AssertionError as exc:  # assertions inside fn mean "not yet"
             last = exc
             result = None
         if result is not None:
@@ -43,7 +43,7 @@ def eventually[T](fn: Callable[[], T | None], timeout: float = 30, what: str = "
 
 
 class Api:
-    """httpx sarmalayıcısı: 429'da `Retry-After` kadar bekleyip yeniden dener."""
+    """httpx wrapper: waits `Retry-After` and retries on 429."""
 
     def __init__(self, token: str | None = None) -> None:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
@@ -95,7 +95,7 @@ def login(email: str, password: str) -> str:
 
 
 def wait_for_gateway(timeout: float = 90) -> None:
-    """`make up`'tan hemen sonra Traefik servisleri health check'le havuza almış olmayabilir."""
+    """Right after `make up` Traefik may not have added the services to the pool yet."""
     anon = Api()
     for service in SERVICES:
         eventually(
@@ -105,7 +105,7 @@ def wait_for_gateway(timeout: float = 90) -> None:
         )
 
 
-# --------------------------------------------------------------------------- akış yardımcıları
+# --- flow helpers ---
 
 
 def place_order(
@@ -115,7 +115,7 @@ def place_order(
     card: str = GOOD_CARD,
     key: str | None = None,
 ) -> httpx.Response:
-    """Sipariş verir. Order'daki restoran kopyası henüz yoksa (404, K80) kısa süre yeniden dener."""
+    """Places an order. Retries briefly if Order has no restaurant copy yet (404)."""
     body = {
         "restaurant_id": restaurant["id"],
         "line_items": [
@@ -135,7 +135,7 @@ def place_order(
 
 
 def order_state(customer: User, order_id: str, *states: str) -> dict[str, Any]:
-    """Order servisinde sipariş verilen durumlardan birine gelene kadar bekler."""
+    """Waits until the order in the Order service reaches one of the given states."""
 
     def check() -> dict[str, Any] | None:
         order = customer.api.ok("GET", f"/orders/{order_id}")
@@ -145,7 +145,7 @@ def order_state(customer: User, order_id: str, *states: str) -> dict[str, Any]:
 
 
 def history(customer: User, order_id: str, code: str) -> dict[str, Any]:
-    """Order History (CQRS okuma modeli) verilen duruma gelene kadar bekler."""
+    """Waits until Order History (CQRS read model) reaches the given status."""
 
     def check() -> dict[str, Any] | None:
         response = customer.api.get(f"/order-history/{order_id}")
@@ -158,7 +158,7 @@ def history(customer: User, order_id: str, code: str) -> dict[str, Any]:
 
 
 def ticket(owner: User, order_id: str, *states: str) -> dict[str, Any] | None:
-    """Restoranın ticket'ı (aktif ya da verilen durumlarda), yoksa None."""
+    """The restaurant's ticket (active or in the given states), or None."""
     query = [("state", s) for s in states] if states else None
     tickets = owner.api.ok("GET", "/kitchen/tickets", params=query)
     return next((t for t in tickets if t["order_id"] == order_id), None)
@@ -176,10 +176,10 @@ def accept(owner: User, order_id: str) -> dict[str, Any]:
 
 
 def finish_delivery(owner: User, courier: User, order_id: str) -> None:
-    """Kabul edilmiş siparişi sonuna kadar götürür (hazırla → hazır → al → teslim et).
+    """Takes an accepted order to the end (prepare -> ready -> pick up -> deliver).
 
-    Yarım kalan teslimat, yığında sonradan müsait olan ilk kuryeye atanır ve sonraki koşuları
-    (ya da arayüz testini) bozar; bu yüzden kabul edilen her sipariş test içinde kapatılır.
+    An unfinished delivery would go to the next available courier in the stack and break later
+    runs (or the UI test), so every accepted order is completed within the test.
     """
     eventually(
         lambda: (

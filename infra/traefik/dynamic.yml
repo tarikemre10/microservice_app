@@ -1,25 +1,24 @@
-# Traefik dinamik ayarları (file provider). Servis router'ları bunları `@file` ile kullanır.
-# Aşama 12 – Dayanıklılık.
+# Traefik dynamic config (file provider). Service routers reference these with `@file`.
 http:
   middlewares:
-    # İstemci IP'si başına genel sınır. Frontend'in durum sorgulamalarına (polling) yetecek kadar
-    # geniş; amaç tek bir istemcinin sistemi boğmasını engellemek. Aşılırsa 429.
+    # Global limit per client IP. High enough for the frontend's polling; it only stops a single
+    # client from overwhelming the system. Exceeding it returns 429.
     fd-ratelimit:
       rateLimit:
         average: 50
         period: 1s
         burst: 100
 
-    # Giriş denemeleri: IP başına dakikada 10 (anlık 10). Parola deneme (brute-force) saldırısını
-    # yavaşlatır.
+    # Login attempts: 10 per minute per IP (burst 10). Slows down password brute-force attacks.
     fd-login-ratelimit:
       rateLimit:
         average: 10
         period: 1m
         burst: 10
 
-    # Backend'e bağlanılamazsa (kopya kapanıyor, ağ hatası) isteği başka kopyaya yeniden dener.
-    # Traefik yalnızca istek backend'e ulaşmadıysa yeniden dener; bu yüzden POST için de güvenli.
+    # Retries on another replica when the backend cannot be reached (replica stopping, network
+    # error). Traefik retries only if the request never reached the backend, so it is safe for POST
+    # too.
     fd-retry:
       retry:
         attempts: 4

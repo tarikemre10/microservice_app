@@ -43,9 +43,9 @@ def test_token_with_wrong_signature_is_rejected() -> None:
 @pytest.mark.parametrize(
     "payload",
     [
-        {"sub": "u", "role": "admin", "exp": 9999999999},  # bilinmeyen rol
-        {"sub": "u", "exp": 9999999999},  # rol yok
-        {"sub": "u", "role": "customer"},  # süre yok
+        {"sub": "u", "role": "admin", "exp": 9999999999},  # unknown role
+        {"sub": "u", "exp": 9999999999},  # no role
+        {"sub": "u", "role": "customer"},  # no expiry
     ],
 )
 def test_malformed_claims_are_rejected(payload: dict) -> None:

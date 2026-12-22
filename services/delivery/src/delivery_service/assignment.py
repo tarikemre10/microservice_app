@@ -1,14 +1,15 @@
-"""Kurye atama: bir teslimat ile müsait ve boştaki bir kuryeyi eşleştirir.
+"""Courier assignment: matches a delivery with an available, idle courier.
 
-İki tetikleyici vardır:
-- Yeni teslimat açıldı (TicketAccepted) → en uzun süredir boşta bekleyen kurye (`idle_since`).
-- Bir kurye boşa çıktı (müsait oldu ya da teslimatı bitirdi) → en eski bekleyen teslimat.
+Two triggers:
+- A new delivery is opened (TicketAccepted) -> the courier idle the longest (`idle_since`).
+- A courier becomes idle (available again or finished a delivery) -> the oldest waiting
+  delivery.
 
-**Eşzamanlılık (K101):** Atama yapan her transaction önce tek bir Postgres advisory lock'u alır
-(`pg_advisory_xact_lock`, transaction bitince kendiliğinden bırakılır). Satır kilidi ya da
-`SKIP LOCKED` tek başına yetmez: kurye müsait olurken aynı anda yeni teslimat açılırsa, iki taraf
-da diğerinin henüz commit edilmemiş değişikliğini göremez ve kurye boşta, teslimat bekler kalır.
-Tek kilitle atamalar sıraya girer; her biri diğerinin commit ettiği son durumu görür.
+Concurrency: every assigning transaction first takes one Postgres advisory lock
+(`pg_advisory_xact_lock`, released at the end of the transaction). Row locks or `SKIP LOCKED`
+are not enough: if a courier becomes available while a new delivery is opened, neither side
+sees the other's uncommitted change and the courier stays idle while the delivery waits. With
+a single lock assignments run one after another and each sees the last committed state.
 """
 
 import logging
@@ -44,7 +45,7 @@ def _assign(session: AsyncSession, delivery: Delivery, courier: Courier) -> None
 
 
 async def assign_courier(session: AsyncSession, delivery: Delivery) -> Courier | None:
-    """Bekleyen teslimata en uzun süredir boşta olan kuryeyi atar; kurye yoksa None."""
+    """Assigns the courier idle the longest to a waiting delivery; None if there is no courier."""
     courier = await session.scalar(
         select(Courier)
         .where(Courier.available, Courier.current_delivery_id.is_(None))
@@ -60,7 +61,7 @@ async def assign_courier(session: AsyncSession, delivery: Delivery) -> Courier |
 
 
 async def assign_waiting_delivery(session: AsyncSession, courier: Courier) -> Delivery | None:
-    """Boştaki kuryeye en eski bekleyen teslimatı atar; bekleyen yoksa None."""
+    """Assigns the oldest waiting delivery to an idle courier; None if nothing is waiting."""
     if not courier.is_free:
         return None
     delivery = await session.scalar(

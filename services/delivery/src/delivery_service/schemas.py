@@ -1,5 +1,3 @@
-"""Delivery servisinin HTTP şemaları (istek/cevap modelleri) ve ORM → cevap dönüşümü."""
-
 from datetime import datetime
 
 from pydantic import BaseModel

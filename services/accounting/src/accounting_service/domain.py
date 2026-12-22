@@ -1,7 +1,7 @@
-"""Accounting domain'i: ödeme yetkilendirme simülasyonu (saf Python).
+"""Accounting domain: simulated card authorization (pure Python).
 
-Gerçek bir ödeme sağlayıcısı yoktur. Order servisi kartın yalnızca son 4 hanesini taşır (K77);
-test red kartı olarak sonu `0002` ile biten kartlar reddedilir (S2 senaryosu).
+There is no real payment provider. Order only passes the last 4 digits of the card; cards
+ending in `0002` are declined (test card for the rejection scenario).
 """
 
 from enum import StrEnum
@@ -14,11 +14,11 @@ AUTHORIZATION_REVERSED = "AUTHORIZATION_REVERSED"
 class PaymentState(StrEnum):
     AUTHORIZED = "AUTHORIZED"
     DECLINED = "DECLINED"
-    REVERSED = "REVERSED"  # Cancel Order Saga: yetki geri alındı
+    REVERSED = "REVERSED"  # Cancel Order Saga: authorization reversed
 
 
 def authorize(card_last4: str) -> tuple[PaymentState, str | None]:
-    """Yetkilendirme sonucunu ve (reddedildiyse) nedenini döner."""
+    """Returns the authorization result and the decline reason, if any."""
     if card_last4 == DECLINED_CARD_SUFFIX:
         return PaymentState.DECLINED, CARD_DECLINED
     return PaymentState.AUTHORIZED, None

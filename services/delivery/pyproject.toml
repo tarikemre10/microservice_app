@@ -18,5 +18,5 @@ build-backend = "hatchling.build"
 packages = ["src/delivery_service"]
 
 [tool.uv]
-# Kaynak kod değişince paket yeniden derlensin (yoksa Docker imajına eski sürüm girer).
+# Rebuild the package when the source changes (otherwise the Docker image gets a stale version).
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }]

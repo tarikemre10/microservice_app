@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { defaultReadyTime, readyByFromTime } from "./time"
 
-const at = (h: number, m: number) => new Date(2026, 11, 21, h, m, 0, 0) // yerel saat
+const at = (h: number, m: number) => new Date(2026, 11, 21, h, m, 0, 0) // local time
 
 describe("defaultReadyTime", () => {
   it("30 dk sonrasını 5 dakikaya yukarı yuvarlar", () => {

@@ -1,4 +1,4 @@
-"""Consumer servisinin iş akışları (HTTP bilmez). Profil, UserRegistered ile oluşur (handlers)."""
+"""Consumer workflows. The profile is created from UserRegistered (handlers)."""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,6 @@ class NotFound(ServiceError):
 async def get_profile(session: AsyncSession, consumer_id: str) -> Consumer:
     profile = await session.get(Consumer, consumer_id)
     if profile is None:
-        # Kayıttan hemen sonra UserRegistered henüz işlenmemiş olabilir (eventual consistency).
+        # Right after registration UserRegistered may not be processed yet (eventual consistency).
         raise NotFound("Müşteri profili henüz oluşmadı.")
     return profile

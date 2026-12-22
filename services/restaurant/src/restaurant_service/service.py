@@ -1,8 +1,8 @@
-"""Restaurant servisinin iş akışları: restoran/menü yönetimi ve cache'li okumalar.
+"""Restaurant workflows: restaurant/menu management and cached reads.
 
-HTTP bilmez. Okumalar cache-aside'dır (cache.py): önce Redis, yoksa DB ve cache'e yazma; bu
-yüzden okuma fonksiyonları cache'in tuttuğu şema nesnelerini döner. Yazmalar event'i aynı
-transaction'da yayınlar, commit'ten sonra ilgili cache anahtarlarını siler.
+Reads are cache-aside (cache.py), so read functions return the schema objects the cache
+holds. Writes publish the event in the same transaction and delete the affected cache keys
+after the commit.
 """
 
 import logging
@@ -44,11 +44,11 @@ class Invalid(ServiceError):
 
 
 def _menu_payload(r: Restaurant) -> list[dict[str, Any]]:
-    """Event'lerde para ondalık metin olarak taşınır ("125.50"): float hatası olmaz."""
+    """Money is sent in events as a decimal string ("125.50"), avoiding float errors."""
     return [{"id": m.id, "name": m.name, "price": str(m.price)} for m in r.sorted_menu()]
 
 
-# --------------------------------------------------------------------------- okuma (herkes)
+# --- reads (public) ---
 
 
 async def list_restaurants(session: AsyncSession, cache: Cache) -> list[RestaurantSummary]:
@@ -85,13 +85,15 @@ async def my_restaurant(session: AsyncSession, owner_id: str) -> Restaurant:
     return restaurant
 
 
-# --------------------------------------------------------------------------- yazma (sahibi)
+# --- writes (owner) ---
 
 
 async def create_restaurant(
     session: AsyncSession, cache: Cache, owner_id: str, data: RestaurantCreate
 ) -> Restaurant:
-    """Restoranı ilk menüsüyle oluşturur; aynı transaction'da `RestaurantCreated` yayınlanır."""
+    """Creates the restaurant with its first menu; `RestaurantCreated` is published in the same
+    transaction.
+    """
     exists = await session.scalar(select(Restaurant.id).where(Restaurant.owner_user_id == owner_id))
     if exists:
         raise Conflict("Zaten bir restoranınız var.")
@@ -104,8 +106,8 @@ async def create_restaurant(
     )
     session.add(restaurant)
     try:
-        # Aynı kullanıcının eşzamanlı iki isteği: unique kısıtı (owner_user_id) flush'ta ya da
-        # commit'te yakalanır; ikisi de try içinde olmalı.
+        # Two concurrent requests from the same user: the unique constraint (owner_user_id) fails on
+        # flush or on commit, so both must be inside the try.
         await session.flush()
         publish_event(
             session,
@@ -133,9 +135,10 @@ async def create_restaurant(
 async def revise_menu(
     session: AsyncSession, cache: Cache, owner_id: str, restaurant_id: str, data: MenuIn
 ) -> Restaurant:
-    """Menüyü tamamen değiştirir: id'li ürün güncellenir, id'siz eklenir, listede olmayan silinir.
+    """Replaces the whole menu: items with an id are updated, without an id added, missing ones
+    deleted.
 
-    `MenuRevised` tam menüyü taşır; Order'daki menü kopyası tek adımda değiştirilir.
+    `MenuRevised` carries the full menu, so the menu copy in Order is replaced in one step.
     """
     restaurant = await session.get(Restaurant, restaurant_id, with_for_update=True)
     if restaurant is None:
@@ -155,7 +158,7 @@ async def revise_menu(
             new_menu.append(existing)
         else:
             new_menu.append(MenuItem(name=item.name, price=item.price))
-    restaurant.menu = new_menu  # listede olmayanlar delete-orphan ile silinir
+    restaurant.menu = new_menu  # items missing from the list are removed by delete-orphan
     await session.flush()
     publish_event(
         session,

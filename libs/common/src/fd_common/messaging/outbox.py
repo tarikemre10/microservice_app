@@ -1,6 +1,6 @@
-"""Transactional outbox: mesajlar iş verisiyle aynı transaction'da tabloya yazılır.
+"""Transactional outbox: messages are written to a table in the same transaction as the data.
 
-Kitap: Transactional outbox (s. 98). Kafka'ya gönderimi OutboxPublisher yapar.
+OutboxPublisher sends them to Kafka.
 """
 
 from datetime import datetime
@@ -21,7 +21,7 @@ from fd_common.tracing import inject_context, tracer
 class OutboxMessage(Base):
     __tablename__ = "outbox"
 
-    # Sıralı id: publisher mesajları bu sırayla gönderir.
+    # Sequential id: the publisher sends messages in this order.
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     message_id: Mapped[str] = mapped_column(String(64), unique=True)
     topic: Mapped[str] = mapped_column(String(255))
@@ -39,7 +39,7 @@ class OutboxMessage(Base):
 
 
 class ProcessedMessage(Base):
-    """Idempotent consumer: işlenmiş mesajların kaydı (consumer grubu başına)."""
+    """Idempotent consumer: processed messages, per consumer group."""
 
     __tablename__ = "processed_messages"
 
@@ -52,9 +52,9 @@ class ProcessedMessage(Base):
 
 def _enqueue(session: AsyncSession, topic: str, key: str | None, envelope: Envelope) -> Envelope:
     headers = envelope.header_dict()
-    # Gönderimi publisher ayrı bir döngüde yapar; o an istek/mesaj bağlamı kaybolmuş olur.
-    # Bu yüzden bağlam (W3C traceparent) satırın header'larına şimdi yazılır ve Kafka
-    # header'ı olarak consumer'a ulaşır. Kısa PRODUCER span'i "bu mesaj gönderildi"yi gösterir.
+    # The publisher sends in a separate loop where the request/message context is gone, so the
+    # context (W3C traceparent) is stored in the row headers now and reaches the consumer as Kafka
+    # headers. The short PRODUCER span marks "this message was sent".
     with tracer.start_as_current_span(
         f"{envelope.type} send",
         kind=SpanKind.PRODUCER,
@@ -84,7 +84,9 @@ def _enqueue(session: AsyncSession, topic: str, key: str | None, envelope: Envel
 def publish_event(
     session: AsyncSession, topic: str, type: str, payload: dict[str, Any], key: str
 ) -> Envelope:
-    """Domain event yayınlar. `key` aggregate id'sidir; event'leri bu sırayla gider."""
+    """Publishes a domain event. `key` is the aggregate id; events with the same key keep their
+    order.
+    """
     envelope = Envelope(
         type=type,
         kind=MessageKind.EVENT,
@@ -104,7 +106,7 @@ def send_command(
     reply_to: str,
     key: str | None = None,
 ) -> Envelope:
-    """Saga orkestratöründen bir katılımcıya komut gönderir; cevap `reply_to` topic'ine gelir."""
+    """Sends a command from the saga orchestrator; the reply goes to the `reply_to` topic."""
     envelope = Envelope(
         type=type,
         kind=MessageKind.COMMAND,
@@ -123,7 +125,7 @@ def reply(
     outcome: Outcome,
     payload: dict[str, Any] | None = None,
 ) -> Envelope:
-    """Bir komutun cevabını gönderir. Tür adı `<Komut>Reply` olur, saga_id korunur."""
+    """Sends the reply to a command. The type becomes `<Command>Reply` and saga_id is kept."""
     if command.kind is not MessageKind.COMMAND or not command.reply_to:
         raise ValueError("Yalnızca reply_to içeren bir komuta cevap verilebilir.")
     envelope = Envelope(

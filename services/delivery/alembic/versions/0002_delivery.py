@@ -1,4 +1,4 @@
-"""couriers, deliveries ve restoran/adres kopyası tabloları
+"""couriers, deliveries and restaurant/address copy tables
 
 Revision ID: 0002
 Revises: 0001

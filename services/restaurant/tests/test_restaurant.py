@@ -1,4 +1,4 @@
-"""Restaurant servisi: API, event'ler ve cache-aside davranışı (gerçek Postgres, sahte Redis)."""
+"""Restaurant: API, events and cache-aside behaviour (real Postgres, fake Redis)."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -24,7 +24,7 @@ OWNER = as_user("owner-1", "restaurant")
 
 
 class FakeRedis:
-    """Bellekte çalışan, Redis'in kullandığımız üç komutunu taklit eden istemci."""
+    """In-memory client that mimics the three Redis commands we use."""
 
     def __init__(self) -> None:
         self.data: dict[str, str] = {}
@@ -86,7 +86,7 @@ async def outbox(db: Database) -> list[OutboxMessage]:
         return list((await session.scalars(select(OutboxMessage).order_by(OutboxMessage.id))).all())
 
 
-# --------------------------------------------------------------------------- oluşturma
+# --- create ---
 
 
 async def test_create_publishes_restaurant_created(ctx) -> None:
@@ -116,7 +116,9 @@ async def test_second_restaurant_for_same_owner_is_409(ctx) -> None:
 
 
 async def test_concurrent_create_for_same_owner_is_409(ctx) -> None:
-    """Aynı sahibin eşzamanlı iki isteği: kaybeden 500 değil 409 almalı, tek restoran açılır."""
+    """Two concurrent requests from the same owner: the loser gets 409, not 500; one restaurant is
+    created.
+    """
     client, db = ctx
     responses = await asyncio.gather(
         client.post(BASE, json=restaurant_body(), headers=OWNER),
@@ -143,7 +145,7 @@ async def test_only_restaurant_role_can_create(ctx, headers, status) -> None:
         {"minimum_order_amount": "-1"},
         {"menu": [{"name": "Ayran", "price": "10.555"}]},
         {"name": ""},
-        {"name": "   "},  # yalnızca boşluk
+        {"name": "   "},  # whitespace only
         {"address": " \t "},
         {"menu": [{"name": "  ", "price": "10"}]},
     ],
@@ -162,7 +164,7 @@ async def test_mine(ctx) -> None:
     assert mine.json()["id"] == created["id"]
 
 
-# --------------------------------------------------------------------------- menü
+# --- menu ---
 
 
 async def test_revise_menu_updates_adds_and_removes(ctx) -> None:
@@ -170,8 +172,8 @@ async def test_revise_menu_updates_adds_and_removes(ctx) -> None:
     created = await create(client)
     lahmacun = next(m for m in created["menu"] if m["name"] == "Lahmacun")
     new_menu = [
-        {"id": lahmacun["id"], "name": "Lahmacun", "price": "99.90"},  # güncelle
-        {"name": "Künefe", "price": "140"},  # ekle (Ayran listede yok → silinir)
+        {"id": lahmacun["id"], "name": "Lahmacun", "price": "99.90"},  # update
+        {"name": "Künefe", "price": "140"},  # add (Ayran is not in the list -> deleted)
     ]
     url = f"{BASE}/{created['id']}/menu"
     response = await client.put(url, json={"menu": new_menu}, headers=OWNER)
@@ -181,7 +183,7 @@ async def test_revise_menu_updates_adds_and_removes(ctx) -> None:
         ("Künefe", "140.00"),
         ("Lahmacun", "99.90"),
     ]
-    assert next(m for m in menu if m["name"] == "Lahmacun")["id"] == lahmacun["id"]  # id korunur
+    assert next(m for m in menu if m["name"] == "Lahmacun")["id"] == lahmacun["id"]  # id is kept
 
     events = await outbox(db)
     assert [e.type for e in events] == ["RestaurantCreated", "MenuRevised"]
@@ -201,14 +203,14 @@ async def test_revise_menu_permissions_and_unknown_ids(ctx) -> None:
     assert (await client.put(url, json=bad, headers=OWNER)).status_code == 422
 
 
-# --------------------------------------------------------------------------- okuma + cache
+# --- reads + cache ---
 
 
 async def test_reads_are_public_and_cached(ctx, fake_redis) -> None:
     client, db = ctx
     created = await create(client)
 
-    listing = await client.get(BASE)  # token'sız: herkese açık
+    listing = await client.get(BASE)  # no token: public
     assert listing.status_code == 200
     assert [r["name"] for r in listing.json()] == ["Lezzet Durağı"]
     assert "menu" not in listing.json()[0]
@@ -216,7 +218,7 @@ async def test_reads_are_public_and_cached(ctx, fake_redis) -> None:
     assert detail.json()["menu"] == created["menu"]
     assert LIST_KEY in fake_redis.data and detail_key(created["id"]) in fake_redis.data
 
-    # DB'yi arkadan değiştir: ikinci okuma cache'ten geldiği için eski adı görür.
+    # Change the DB behind the cache: the second read comes from the cache and sees the old name.
     async with db.session_factory() as session, session.begin():
         await session.execute(update(Restaurant).values(name="Değişti"))
     assert (await client.get(BASE)).json()[0]["name"] == "Lezzet Durağı"
@@ -225,7 +227,7 @@ async def test_reads_are_public_and_cached(ctx, fake_redis) -> None:
 
 async def test_writes_invalidate_cache(ctx, fake_redis) -> None:
     client, _ = ctx
-    assert (await client.get(BASE)).json() == []  # boş liste cache'lendi
+    assert (await client.get(BASE)).json() == []  # the empty list was cached
     created = await create(client)
     assert [r["id"] for r in (await client.get(BASE)).json()] == [created["id"]]
 

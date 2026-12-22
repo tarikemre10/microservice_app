@@ -1,9 +1,9 @@
-"""Delivery servisinin veritabanı modelleri: kurye, teslimat ve diğer servislerden kopyalar."""
+"""Delivery models: courier, delivery and copies of other services' data."""
 
 from datetime import UTC, datetime
 
 from fd_common import Base
-from fd_common.messaging import OutboxMessage, ProcessedMessage  # metadata'ya kaydolsunlar
+from fd_common.messaging import OutboxMessage, ProcessedMessage  # registers the tables
 from sqlalchemy import Boolean, DateTime, String, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -11,17 +11,17 @@ from delivery_service.domain import DeliveryAction, DeliveryState, apply, check_
 
 
 class Courier(Base):
-    """Kurye profili. id, auth servisindeki kullanıcının id'sidir (UserRegistered ile gelir)."""
+    """Courier profile. id is the auth user id (from UserRegistered)."""
 
     __tablename__ = "couriers"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
-    # Kurye yeni teslimat almak istiyor mu? Elindeki teslimat bundan etkilenmez.
+    # Does the courier want new deliveries? The current delivery is not affected.
     available: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
-    # Bir kurye aynı anda tek teslimat taşır; boşsa NULL.
+    # A courier carries one delivery at a time; NULL when idle.
     current_delivery_id: Mapped[str | None] = mapped_column(String(36))
-    # Müsait ve boş olduğu andan beri geçen süre: atamada en uzun bekleyen önce seçilir.
+    # Since when the courier is available and idle: the one waiting longest is assigned first.
     idle_since: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     @property
@@ -30,7 +30,7 @@ class Courier(Base):
 
 
 class Delivery(Base):
-    """Teslimat aggregate'i. id = siparişin id'si (Kitchen'daki ticket gibi, K84)."""
+    """Delivery aggregate. id = order id (like the ticket in Kitchen)."""
 
     __tablename__ = "deliveries"
 
@@ -77,7 +77,7 @@ class Delivery(Base):
 
 
 class DeliveryRestaurant(Base):
-    """Restoran adı ve adresi kopyası (RestaurantCreated): kuryenin alım adresi."""
+    """Copy of the restaurant name and address (RestaurantCreated): the pickup address."""
 
     __tablename__ = "delivery_restaurants"
 
@@ -87,7 +87,7 @@ class DeliveryRestaurant(Base):
 
 
 class DeliveryOrderAddress(Base):
-    """Siparişin teslimat adresi kopyası (OrderCreated)."""
+    """Copy of the order's delivery address (OrderCreated)."""
 
     __tablename__ = "delivery_order_addresses"
 

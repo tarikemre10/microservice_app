@@ -1,4 +1,4 @@
-"""Order servisindeki saga orkestratörü: çerçeve ve iki saga tanımı."""
+"""Saga orchestrator of the Order service: the framework and two saga definitions."""
 
 from datetime import timedelta
 

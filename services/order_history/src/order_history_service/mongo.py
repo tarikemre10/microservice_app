@@ -1,4 +1,4 @@
-"""MongoDB bağlantısı: açılışta bağlanır, indeksleri kurar, readiness kontrolü ekler."""
+"""MongoDB connection: connects on startup, creates indexes, adds a readiness check."""
 
 from fastapi import FastAPI
 from pymongo import AsyncMongoClient
@@ -11,7 +11,7 @@ from order_history_service.projections import consumer
 
 async def prepare(db: AsyncDatabase) -> AsyncCollection:
     orders = db["orders"]
-    # Müşterinin listesi: consumerId'ye göre, en yeni önce.
+    # A customer's list: by consumerId, newest first.
     await orders.create_index([("consumerId", 1), ("createdAt", -1)])
     return orders
 

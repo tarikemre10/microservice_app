@@ -1,5 +1,3 @@
-"""Consumer servisinin HTTP şemaları ve ORM → cevap dönüşümü."""
-
 from pydantic import BaseModel
 
 from consumer_service.models import Consumer

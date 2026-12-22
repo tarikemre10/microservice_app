@@ -1,6 +1,6 @@
-"""Mesajlaşma entegrasyon testleri: compose'daki Postgres (15432) ve Kafka'yı (9094) kullanır.
+"""Messaging integration tests against compose Postgres (15432) and Kafka (9094).
 
-Altyapı kapalıysa atlanır. Her test geçici bir veritabanı ve rastgele adlı topic'ler açıp siler.
+Skipped when infra is down. Each test creates a temporary database and random topics.
 """
 
 import asyncio
@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 pytestmark = [requires_postgres, requires_kafka]
 
 
-# --------------------------------------------------------------------------- fixtures
+# --- fixtures ---
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ async def producer():
 
 
 async def read_topic(topic: str, expected: int, wait_seconds: float = 15.0) -> list[Envelope]:
-    """Topic'i baştan okur; `expected` mesaja ulaşınca ya da süre dolunca döner."""
+    """Reads the topic from the start; returns when `expected` messages arrived or on timeout."""
     consumer = AIOKafkaConsumer(
         topic,
         bootstrap_servers=KAFKA,
@@ -76,7 +76,7 @@ async def read_topic(topic: str, expected: int, wait_seconds: float = 15.0) -> l
             batch = await consumer.getmany(timeout_ms=500)
             for records in batch.values():
                 found.extend(Envelope.from_bytes(r.value) for r in records)
-        # Fazladan (tekrar) mesaj gelmediğinden emin olmak için kısa bir süre daha bekle.
+        # Wait a little longer to make sure no extra (duplicate) message arrives.
         extra = await consumer.getmany(timeout_ms=1000)
         for records in extra.values():
             found.extend(Envelope.from_bytes(r.value) for r in records)
@@ -85,7 +85,7 @@ async def read_topic(topic: str, expected: int, wait_seconds: float = 15.0) -> l
     return found
 
 
-# --------------------------------------------------------------------------- tests
+# --- tests ---
 
 
 async def test_only_committed_messages_reach_kafka(db, topics, producer) -> None:
@@ -137,7 +137,7 @@ async def test_failing_handler_rolls_back_and_can_retry_later(db) -> None:
     consumer.attach_db(db)
     assert await consumer.handle(Envelope(type="Boom", kind="event", source="t")) is False
     async with db.session_factory() as s:
-        # Ne processed kaydı ne de outbox satırı kalmalı (transaction geri alındı).
+        # Neither a processed row nor an outbox row remains (transaction rolled back).
         assert await s.scalar(select(func.count()).select_from(ProcessedMessage)) == 0
         assert await s.scalar(select(func.count()).select_from(OutboxMessage)) == 0
 
@@ -194,7 +194,7 @@ async def test_two_publishers_only_leader_publishes_in_order(db, topics, produce
     await second.start()
     try:
         messages = await read_topic(topic, expected=50)
-        assert first.is_leader != second.is_leader  # tam olarak biri lider
+        assert first.is_leader != second.is_leader  # exactly one leader
     finally:
         await first.stop()
         await second.stop()

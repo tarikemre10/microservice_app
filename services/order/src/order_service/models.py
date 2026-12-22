@@ -1,11 +1,11 @@
-"""Order servisinin veritabanı modelleri: Order aggregate'i ve restoran menüsü kopyası."""
+"""Order models: the Order aggregate, saga state and the restaurant menu copy."""
 
 import uuid
 from datetime import datetime
 from decimal import Decimal
 
 from fd_common import Base
-from fd_common.messaging import OutboxMessage, ProcessedMessage  # metadata'ya kaydolsunlar
+from fd_common.messaging import OutboxMessage, ProcessedMessage  # registers the tables
 from sqlalchemy import (
     Boolean,
     DateTime,
@@ -31,28 +31,28 @@ def _uuid() -> str:
     return str(uuid.uuid4())
 
 
-# --------------------------------------------------------------------------- Order aggregate
+# --- Order aggregate ---
 
 
 class Order(Base):
-    """Order aggregate'inin kökü. Durum yalnızca aşağıdaki metotlarla değişir."""
+    """Root of the Order aggregate. State changes only through the methods below."""
 
     __tablename__ = "orders"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     consumer_id: Mapped[str] = mapped_column(String(36), index=True)
     restaurant_id: Mapped[str] = mapped_column(String(36))
-    # Sipariş anındaki restoran adı (anlık kopya); OrderCreated ile Order History'ye gider.
+    # Restaurant name at order time (snapshot); sent to Order History with OrderCreated.
     restaurant_name: Mapped[str] = mapped_column(String(255))
     state: Mapped[str] = mapped_column(String(32), default=OrderState.APPROVAL_PENDING)
     delivery_address: Mapped[str] = mapped_column(String(500))
     total: Mapped[Decimal] = mapped_column(Numeric(10, 2))
-    # Kart numarasının yalnızca son 4 hanesi saklanır.
+    # Only the last 4 digits of the card are stored.
     card_last4: Mapped[str] = mapped_column(String(4))
     rejection_reason: Mapped[str | None] = mapped_column(String(64))
-    # Son iptal girişimi reddedildiyse nedeni (ör. TICKET_ALREADY_ACCEPTED).
+    # Reason of the last rejected cancellation (e.g. TICKET_ALREADY_ACCEPTED).
     cancel_rejection_reason: Mapped[str | None] = mapped_column(String(64))
-    # İstemcinin gönderdiği Idempotency-Key: aynı istek tekrar gelirse yeni sipariş açılmaz.
+    # Idempotency-Key sent by the client: a repeated request does not create a new order.
     idempotency_key: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -102,7 +102,7 @@ class OrderLineItem(Base):
     order_id: Mapped[str] = mapped_column(
         ForeignKey("orders.id", ondelete="CASCADE"), primary_key=True
     )
-    # Aynı ürün tek satırda tutulur (miktarlar birleştirilir).
+    # The same item is kept on one line (quantities merged).
     menu_item_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     position: Mapped[int] = mapped_column(Integer)
     name: Mapped[str] = mapped_column(String(255))
@@ -112,15 +112,15 @@ class OrderLineItem(Base):
     order: Mapped[Order] = relationship(back_populates="line_items")
 
 
-# --------------------------------------------------------------------------- saga durumu
+# --- saga state ---
 
 
 class SagaInstance(Base):
-    """Bir saga'nın kalıcı durumu: hangi adımda, hangi cevabı bekliyor (saga/framework.py)."""
+    """Persistent saga state: current step and expected reply (saga/framework.py)."""
 
     __tablename__ = "saga_instances"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # = mesajlardaki saga_id
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # = saga_id in messages
     saga_type: Mapped[str] = mapped_column(String(32))
     order_id: Mapped[str] = mapped_column(String(36), index=True)
     step: Mapped[int] = mapped_column(Integer)
@@ -128,7 +128,7 @@ class SagaInstance(Base):
     state: Mapped[str] = mapped_column(String(16))
     expected_reply: Mapped[str | None] = mapped_column(String(64))
     failure_reason: Mapped[str | None] = mapped_column(String(64))
-    # Beklenen cevabın son anı; geçerse SagaTimeoutWatcher devreye girer (Aşama 12).
+    # Deadline for the expected reply; after it SagaTimeoutWatcher takes over.
     deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     timeouts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -137,11 +137,11 @@ class SagaInstance(Base):
     )
 
 
-# --------------------------------------------------------------------------- menü kopyası
+# --- menu copy ---
 
 
 class ReplicaRestaurant(Base):
-    """Restaurant servisinin verisinin kopyası; yalnızca restaurant.events ile güncellenir."""
+    """Copy of Restaurant data; updated only from restaurant.events."""
 
     __tablename__ = "order_restaurants"
 

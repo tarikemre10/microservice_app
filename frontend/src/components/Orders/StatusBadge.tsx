@@ -11,7 +11,7 @@ const TONES: Record<StatusTone, string> = {
   failed: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-200",
 }
 
-/** Durum rozeti. `tone` verilmezse sipariş durum kodundan (Order History) hesaplanır. */
+/** Status badge. Without `tone` it is derived from the order status code (Order History). */
 export function StatusBadge({
   status,
   testId = "order-status",

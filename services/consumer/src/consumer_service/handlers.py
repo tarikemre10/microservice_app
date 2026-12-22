@@ -1,8 +1,8 @@
-"""Consumer servisinin mesaj karşılayıcıları.
+"""Consumer message handlers.
 
-- `UserRegistered` (auth.events): müşteri rolündeki kullanıcı için profil oluşturur.
-- `VerifyConsumer` (consumer.commands): Create Order Saga'nın 2. adımı; müşteri sipariş
-  verebilir mi? Salt okuma adımıdır, compensation'ı yoktur.
+- `UserRegistered` (auth.events): creates a profile for customer users.
+- `VerifyConsumer` (consumer.commands): step 2 of the Create Order Saga; can this customer
+  order? Read-only step without compensation.
 """
 
 import logging
@@ -17,7 +17,7 @@ from consumer_service.models import Consumer
 AUTH_EVENTS_TOPIC = "auth.events"
 COMMANDS_TOPIC = "consumer.commands"
 
-# FAILURE nedenleri (saga bunları sipariş red nedeni olarak kullanır).
+# FAILURE reasons (the saga uses them as the order rejection reason).
 CONSUMER_NOT_FOUND = "CONSUMER_NOT_FOUND"
 CONSUMER_SUSPENDED = "CONSUMER_SUSPENDED"
 
@@ -29,7 +29,7 @@ consumer = MessageConsumer("consumer", [AUTH_EVENTS_TOPIC, COMMANDS_TOPIC])
 async def on_user_registered(session: AsyncSession, event: Envelope) -> None:
     payload = event.payload
     if payload.get("role") != Role.CUSTOMER:
-        return  # restoran ve kurye kullanıcılarının müşteri profili olmaz
+        return  # restaurant and courier users have no customer profile
     await session.execute(
         insert(Consumer)
         .values(id=payload["userId"], name=payload["name"], email=payload["email"])

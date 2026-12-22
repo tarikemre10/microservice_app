@@ -1,6 +1,6 @@
-"""Auth API testleri: gerçek Postgres'te geçici bir veritabanı kullanır (altyapı yoksa atlanır).
+"""Auth API tests on a temporary database in real Postgres (skipped without infra).
 
-Gateway'in rolü elle oynanır: /verify'ın döndürdüğü X-User-* header'ları /me isteğine eklenir.
+The gateway is simulated: the X-User-* headers returned by /verify are added to /me.
 """
 
 import asyncio
@@ -46,7 +46,7 @@ async def test_register_creates_user_and_outbox_event(ctx) -> None:
     response = await register(client)
     assert response.status_code == 201
     body = response.json()
-    assert body["email"] == "ayse@example.com"  # küçük harfe çevrilir
+    assert body["email"] == "ayse@example.com"  # lowercased
     assert body["role"] == "customer"
     assert "password" not in str(body)
 
@@ -72,8 +72,9 @@ async def test_duplicate_email_is_409(ctx) -> None:
 
 
 async def test_concurrent_duplicate_register_is_409(ctx) -> None:
-    """Aynı e-postayla eşzamanlı iki kayıt: ikisi de ön kontrolü geçer, unique kısıtı yakalar.
-    Kaybeden istek 500 değil 409 almalı; tek kullanıcı ve tek event oluşmalı."""
+    """Two concurrent registrations with the same email both pass the check; the unique constraint
+    catches it. The loser must get 409, not 500; one user and one event are created.
+    """
     client, db = ctx
     responses = await asyncio.gather(register(client), register(client))
     assert sorted(r.status_code for r in responses) == [201, 409]
@@ -112,23 +113,23 @@ async def test_verify_and_me_flow(ctx) -> None:
     user_id = (await register(client, role="restaurant")).json()["id"]
     token = (await login(client)).json()["access_token"]
 
-    # Token yok → anonim geçer, header eklenmez.
+    # No token -> passes as anonymous, no headers.
     anon = await client.get(f"{PREFIX}/verify")
     assert anon.status_code == 200
     assert "x-user-id" not in anon.headers
 
-    # Geçerli token → kimlik header'ları.
+    # Valid token -> identity headers.
     ok = await client.get(f"{PREFIX}/verify", headers={"Authorization": f"Bearer {token}"})
     assert ok.status_code == 200
     assert ok.headers["x-user-id"] == user_id
     assert ok.headers["x-user-role"] == "restaurant"
 
-    # Bozuk token / yanlış şema → 401.
+    # Malformed token / wrong scheme -> 401.
     for value in (f"Bearer {token}x", f"Basic {token}", "Bearer"):
         bad = await client.get(f"{PREFIX}/verify", headers={"Authorization": value})
         assert bad.status_code == 401
 
-    # Gateway'in eklediği header'larla /me.
+    # /me with the headers added by the gateway.
     gateway_headers = {
         "X-User-Id": ok.headers["x-user-id"],
         "X-User-Role": ok.headers["x-user-role"],

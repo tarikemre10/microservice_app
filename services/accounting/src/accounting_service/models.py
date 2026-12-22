@@ -1,16 +1,14 @@
-"""Accounting servisinin veritabanı modelleri."""
-
 from datetime import datetime
 from decimal import Decimal
 
 from fd_common import Base
-from fd_common.messaging import OutboxMessage, ProcessedMessage  # metadata'ya kaydolsunlar
+from fd_common.messaging import OutboxMessage, ProcessedMessage  # registers the tables
 from sqlalchemy import DateTime, Numeric, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 
 class Payment(Base):
-    """Bir siparişin ödeme yetkisi. Sipariş başına tek kayıt (order_id PK)."""
+    """Payment authorization of an order; one row per order (order_id PK)."""
 
     __tablename__ = "payments"
 

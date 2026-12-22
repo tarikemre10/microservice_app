@@ -1,9 +1,4 @@
-"""Delivery servisinin HTTP uçları: kurye ekranı (setCourierAvailability, findMyDeliveries,
-noteDeliveryPickedUp, noteDeliveryDelivered). Yalnızca kurye rolü.
-
-Yalnızca HTTP katmanıdır: isteği doğrular (schemas), iş akışını service.py'ye bırakır ve
-servis/domain hatalarını HTTP status'una çevirir.
-"""
+"""HTTP endpoints of Delivery: the courier screen. Courier role only."""
 
 from typing import Annotated, NoReturn
 
@@ -26,7 +21,7 @@ _ERRORS = (service.ServiceError, TicketNotReady, UnsupportedStateTransition)
 def _to_http(exc: Exception) -> NoReturn:
     if isinstance(exc, service.ServiceError):
         raise HTTPException(status.HTTP_404_NOT_FOUND, exc.message) from exc
-    # Domain kuralı: sipariş hazır değil ya da sıra dışı adım.
+    # Domain rule: the order is not ready, or the step is out of order.
     raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
 
@@ -42,7 +37,7 @@ async def me(user: CourierDep, session: SessionDep) -> CourierOut:
 async def set_availability(
     body: AvailabilityIn, user: CourierDep, session: SessionDep
 ) -> CourierOut:
-    """Müsait olan ve boştaki kuryeye bekleyen en eski teslimat hemen atanır."""
+    """An available, idle courier immediately gets the oldest waiting delivery."""
     try:
         result = await service.set_availability(session, user.id, body.available)
     except _ERRORS as exc:
@@ -52,7 +47,7 @@ async def set_availability(
 
 @router.get("/deliveries/mine")
 async def my_deliveries(user: CourierDep, session: SessionDep) -> list[DeliveryOut]:
-    """Kuryenin aktif teslimatı (varsa) ve geçmişi; en yeni atanan önce."""
+    """The courier's active delivery (if any) and history, newest assignment first."""
     return [DeliveryOut.from_model(d) for d in await service.my_deliveries(session, user.id)]
 
 
@@ -66,7 +61,7 @@ async def pick_up(delivery_id: str, user: CourierDep, session: SessionDep) -> De
 
 @router.post("/deliveries/{delivery_id}/deliver")
 async def deliver(delivery_id: str, user: CourierDep, session: SessionDep) -> DeliveryOut:
-    """Teslim edilince kurye boşa çıkar; müsaitse bekleyen teslimat hemen ona atanır."""
+    """After delivery the courier is idle and, if available, gets the next waiting delivery."""
     try:
         return DeliveryOut.from_model(await service.deliver(session, user.id, delivery_id))
     except _ERRORS as exc:

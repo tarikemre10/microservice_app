@@ -1,8 +1,8 @@
-"""Entegrasyon testleri için ortak yardımcılar.
+"""Shared helpers for integration tests.
 
-Testler çalışan compose altyapısını (Postgres 15432, Kafka 9094, MongoDB 27017) kullanır;
-altyapı kapalıysa `requires_postgres` / `requires_kafka` / `requires_mongo` ile işaretli testler
-atlanır. Her test geçici bir veritabanı açar ve sonunda siler.
+Tests use the running compose infrastructure (Postgres 15432, Kafka 9094, MongoDB 27017).
+Tests marked `requires_postgres` / `requires_kafka` / `requires_mongo` are skipped when it is
+down. Each test creates a temporary database and drops it at the end.
 """
 
 import os
@@ -58,8 +58,8 @@ POSTGRES_UP = "POSTGRES_PASSWORD" in ENV and reachable(PG_PORT)
 KAFKA_UP = reachable(KAFKA_PORT)
 MONGO_UP = "MONGO_ROOT_PASSWORD" in ENV and reachable(MONGO_PORT)
 
-# REQUIRE_INFRA=1 (CI'daki entegrasyon adımı, `make test-integration`): altyapı testleri hiç
-# atlanmaz; altyapıya ulaşılamazsa sessizce "geçmek" yerine açıkça başarısız olurlar.
+# With REQUIRE_INFRA=1 (CI integration step, `make test-integration`) infra tests are never skipped;
+# they fail loudly instead of silently "passing" when infra is unreachable.
 REQUIRE_INFRA = os.environ.get("REQUIRE_INFRA") == "1"
 
 
@@ -73,7 +73,7 @@ requires_mongo = _requires(MONGO_UP, "compose MongoDB çalışmıyor")
 
 
 def mongo_url() -> str:
-    """Testler için root bağlantısı; her test kendi geçici veritabanını açıp siler."""
+    """Root connection for tests; each test creates and drops its own temporary database."""
     return f"mongodb://root:{ENV['MONGO_ROOT_PASSWORD']}@localhost:{MONGO_PORT}/?authSource=admin"
 
 
@@ -83,7 +83,7 @@ def pg_url(db: str) -> str:
 
 @asynccontextmanager
 async def temporary_database(metadata: MetaData) -> AsyncIterator[Database]:
-    """Geçici bir veritabanı açar, `metadata` tablolarını kurar; çıkışta siler."""
+    """Creates a temporary database with the `metadata` tables; drops it on exit."""
     name = f"test_{uuid.uuid4().hex[:12]}"
     admin = create_async_engine(pg_url("postgres"), isolation_level="AUTOCOMMIT")
     async with admin.connect() as conn:
@@ -104,9 +104,9 @@ async def temporary_database(metadata: MetaData) -> AsyncIterator[Database]:
 async def api_client(
     app: FastAPI, metadata: MetaData
 ) -> AsyncIterator[tuple[AsyncClient, Database]]:
-    """Servis uygulamasını geçici bir veritabanına bağlar ve ona istek atan bir istemci döner.
+    """Connects the service app to a temporary database and returns a client for it.
 
-    Lifespan çalışmaz (Kafka'ya bağlanılmaz); gönderilen mesajlar outbox tablosundan kontrol edilir.
+    The lifespan does not run (no Kafka); sent messages are checked in the outbox table.
     """
     async with temporary_database(metadata) as db:
         app.state.db = db
@@ -115,5 +115,5 @@ async def api_client(
 
 
 def as_user(user_id: str, role: str) -> dict[str, str]:
-    """Gateway'in (ForwardAuth) eklediği kimlik header'ları."""
+    """Identity headers added by the gateway (ForwardAuth)."""
     return {"X-User-Id": user_id, "X-User-Role": role}

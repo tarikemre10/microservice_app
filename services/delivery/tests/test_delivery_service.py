@@ -1,4 +1,4 @@
-"""Delivery servisi: kopyalar, teslimat açma, kurye atama ve kurye API'si (gerçek Postgres)."""
+"""Delivery: replicas, opening deliveries, courier assignment and courier API (real Postgres)."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -41,7 +41,7 @@ async def ctx() -> AsyncIterator[tuple[AsyncClient, Database]]:
         yield client, db
 
 
-# --------------------------------------------------------------------------- yardımcılar
+# --- helpers ---
 
 
 async def handle(type: str, **payload: Any) -> bool:
@@ -100,13 +100,13 @@ async def event_types(db: Database) -> list[str]:
     return [e.type for e in await events(db)]
 
 
-# --------------------------------------------------------------------------- kopyalar ve açılış
+# --- replicas and opening ---
 
 
 async def test_courier_profile_only_for_couriers(ctx) -> None:
     client, db = ctx
     await register_courier("k-1", "Ali")
-    await register_courier("k-1", "Ali")  # tekrar
+    await register_courier("k-1", "Ali")  # repeat
     await register_courier("c-1", role="customer")
     async with db.session_factory() as session:
         couriers = (await session.scalars(select(Courier))).all()
@@ -123,7 +123,7 @@ async def test_courier_profile_only_for_couriers(ctx) -> None:
 async def test_ticket_accepted_schedules_delivery_once(ctx) -> None:
     _, db = ctx
     await new_delivery("o-1")
-    await ticket_accepted("o-1")  # tekrar gelen event (farklı message_id)
+    await ticket_accepted("o-1")  # repeated event (another message_id)
     delivery = await get_delivery(db, "o-1")
     assert delivery.state == "WAITING_FOR_COURIER"
     assert (delivery.restaurant_name, delivery.pickup_address, delivery.delivery_address) == (
@@ -157,16 +157,16 @@ async def test_pickup_info_filled_when_restaurant_created_arrives_late(ctx) -> N
     await handle("RestaurantCreated", **restaurant, name="Geç Gelen", address="Barbaros Blv. 5")
     delivery = await get_delivery(db, "o-2")
     assert (delivery.restaurant_name, delivery.pickup_address) == ("Geç Gelen", "Barbaros Blv. 5")
-    # Başka restoranın teslimatına dokunulmaz.
+    # Another restaurant's delivery is not touched.
     await new_delivery("o-1")
     assert (await get_delivery(db, "o-1")).pickup_address == "Davutpaşa Cd. No:1"
 
 
-# --------------------------------------------------------------------------- kurye atama
+# --- courier assignment ---
 
 
 async def test_delivery_waits_until_courier_becomes_available(ctx) -> None:
-    """S4: müsait kurye yoksa teslimat bekler; kurye müsait olunca atanır."""
+    """No available courier: the delivery waits and is assigned when a courier becomes available."""
     client, db = ctx
     await register_courier("k-1", "Ali")
     await new_delivery("o-1")
@@ -203,9 +203,9 @@ async def test_longest_idle_courier_is_chosen(ctx) -> None:
 async def test_busy_or_unavailable_couriers_are_skipped(ctx) -> None:
     client, db = ctx
     await register_courier("k-busy")
-    await register_courier("k-off")  # hiç müsait olmadı
+    await register_courier("k-off")  # never became available
     await set_available(client, "k-busy")
-    await new_delivery("o-1")  # k-busy'ye atanır
+    await new_delivery("o-1")  # assigned to k-busy
     await new_delivery("o-2")
     assert (await get_delivery(db, "o-1")).courier_id == "k-busy"
     second = await get_delivery(db, "o-2")
@@ -233,10 +233,10 @@ async def test_concurrent_deliveries_go_to_different_couriers(ctx) -> None:
     assert couriers == {"k-1", "k-2"}
 
 
-# Kilit kapalıyken 50 denemede 2 kez atama kayboldu (rapor.md S16); 20 deneme makul bir ağ.
+# Without the lock 2 of 50 attempts lost the assignment; 20 attempts is a reasonable net.
 @pytest.mark.parametrize("attempt", range(20))
 async def test_availability_and_new_delivery_race_never_loses_assignment(ctx, attempt) -> None:
-    """Kurye müsait olurken aynı anda teslimat açılırsa atama kaybolmamalı (K101)."""
+    """A courier becoming available while a delivery is opened must not lose the assignment."""
     client, db = ctx
     await register_courier("k-1")
     await order_created("o-1")
@@ -245,16 +245,16 @@ async def test_availability_and_new_delivery_race_never_loses_assignment(ctx, at
     assert (delivery.state, delivery.courier_id) == ("COURIER_ASSIGNED", "k-1")
 
 
-# --------------------------------------------------------------------------- teslim alma / etme
+# --- pickup / delivery ---
 
 
 async def test_pickup_and_deliver_flow(ctx) -> None:
-    """S7: teslim alma (ticket hazırsa) → teslim etme → kurye boşa çıkar, bekleyen atanır."""
+    """Pickup (ticket ready) -> deliver -> courier idle, the waiting delivery is assigned."""
     client, db = ctx
     await register_courier("k-1")
     await set_available(client, "k-1")
     await new_delivery("o-1")
-    await new_delivery("o-2")  # kurye meşgul, bekler
+    await new_delivery("o-2")  # courier busy, waits
     headers = courier("k-1")
 
     not_ready = await client.post(f"{BASE}/deliveries/o-1/pickup", headers=headers)
@@ -265,12 +265,12 @@ async def test_pickup_and_deliver_flow(ctx) -> None:
     await handle("TicketReadyForPickup", orderId="o-1", restaurantId="r-1")
     picked = await client.post(f"{BASE}/deliveries/o-1/pickup", headers=headers)
     assert picked.status_code == 200 and picked.json()["state"] == "PICKED_UP"
-    again = await client.post(f"{BASE}/deliveries/o-1/pickup", headers=headers)  # çift tıklama
+    again = await client.post(f"{BASE}/deliveries/o-1/pickup", headers=headers)  # double click
     assert again.status_code == 200
 
     delivered = await client.post(f"{BASE}/deliveries/o-1/deliver", headers=headers)
     assert delivered.json()["state"] == "DELIVERED"
-    # Kurye boşa çıktı ve bekleyen o-2 hemen ona atandı.
+    # The courier became idle and the waiting o-2 was assigned right away.
     me = (await client.get(f"{BASE}/couriers/me", headers=headers)).json()
     assert me["current_delivery"]["id"] == "o-2"
     assert await event_types(db) == [
@@ -298,7 +298,7 @@ async def test_roles_and_ownership(ctx) -> None:
     assert (await client.get(f"{BASE}/couriers/me")).status_code == 401
     customer = as_user("c-1", "customer")
     assert (await client.get(f"{BASE}/couriers/me", headers=customer)).status_code == 403
-    # Profili henüz oluşmamış kurye
+    # Courier whose profile does not exist yet
     assert (await client.get(f"{BASE}/couriers/me", headers=courier("k-new"))).status_code == 404
     other = await client.post(f"{BASE}/deliveries/o-1/pickup", headers=courier("k-2"))
     assert other.status_code == 404

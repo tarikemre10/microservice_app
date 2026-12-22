@@ -1,6 +1,6 @@
 #!/bin/bash
-# Database per service: her servis için ayrı veritabanı ve yalnızca ona yetkili ayrı kullanıcı.
-# Postgres yalnızca ilk açılışta (boş volume) çalıştırır.
+# Database per service: a separate database and a user allowed only on it. Postgres runs this only
+# on first start (empty volume).
 set -euo pipefail
 
 for svc in $SERVICE_DATABASES; do

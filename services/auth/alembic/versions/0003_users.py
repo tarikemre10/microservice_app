@@ -1,4 +1,4 @@
-"""users tablosu
+"""users table
 
 Revision ID: 0003
 Revises: 0002

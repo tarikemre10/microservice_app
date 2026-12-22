@@ -1,8 +1,7 @@
-"""Kitchen servisinin iş akışları: restoranın ticket ekranı (findTickets, acceptOrder, ...).
+"""Kitchen workflows for the restaurant's ticket screen.
 
-HTTP bilmez. Restoran kullanıcısı yalnızca kendi restoranının ticket'larını görür ve yönetir.
-Durum değişince ilgili event (`TicketAccepted`, ...) aynı transaction'da yayınlanır. Geçersiz
-geçişte domain hatası (`UnsupportedStateTransition`) yukarı çıkar.
+A restaurant user only sees and manages their own restaurant's tickets. When the state changes
+the matching event (`TicketAccepted`, ...) is published in the same transaction.
 """
 
 import logging
@@ -38,7 +37,7 @@ async def _my_restaurant_id(session: AsyncSession, owner_id: str) -> str | None:
 
 
 async def _locked_ticket(session: AsyncSession, owner_id: str, ticket_id: str) -> Ticket:
-    """Kullanıcının restoranına ait ticket'ı satır kilidiyle getirir; değilse NotFound."""
+    """Loads the user's restaurant ticket with a row lock; NotFound otherwise."""
     restaurant_id = await _my_restaurant_id(session, owner_id)
     ticket = await session.get(Ticket, ticket_id, with_for_update=True)
     if (
@@ -58,12 +57,12 @@ async def _change(
     event_type: str,
     extra_payload: dict[str, Any] | None = None,
 ) -> Ticket:
-    """Ticket'ı kilitler, geçişi uygular; durum değiştiyse event yayınlar ve commit eder.
+    """Locks the ticket and applies the transition; publishes the event and commits if it changed.
 
-    Tekrar gelen istek (aynı hedef durum) değişiklik yapmaz, event de yayınlanmaz.
+    A repeated request (same target state) changes nothing and publishes no event.
     """
     ticket = await _locked_ticket(session, owner_id, ticket_id)
-    if apply(ticket):  # geçersizse UnsupportedStateTransition (ör. CANCEL_PENDING kilidi)
+    if apply(ticket):  # UnsupportedStateTransition if invalid (e.g. CANCEL_PENDING lock)
         payload = {"orderId": ticket.id, "restaurantId": ticket.restaurant_id}
         publish_event(
             session, EVENTS_TOPIC, event_type, payload | (extra_payload or {}), key=ticket.id
@@ -91,7 +90,7 @@ async def find_tickets(
 async def accept(
     session: AsyncSession, owner_id: str, ticket_id: str, ready_by: datetime
 ) -> Ticket:
-    """acceptOrder: ticket ACCEPTED olur; bundan sonra sipariş iptal edilemez (S6)."""
+    """acceptOrder: the ticket becomes ACCEPTED; after this the order can no longer be cancelled."""
     return await _change(
         session,
         owner_id,

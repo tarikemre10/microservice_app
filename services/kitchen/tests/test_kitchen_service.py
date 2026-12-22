@@ -1,4 +1,4 @@
-"""Kitchen servisi: saga komutları, event handler'ları ve restoran API'si (gerçek Postgres)."""
+"""Kitchen: saga commands, event handlers and restaurant API (real Postgres)."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -95,7 +95,7 @@ def ready_by(minutes: int = 30) -> str:
     return (datetime.now(UTC) + timedelta(minutes=minutes)).isoformat()
 
 
-# --------------------------------------------------------------------------- saga komutları
+# --- saga commands ---
 
 
 async def test_create_ticket_replies_with_ticket_id(ctx) -> None:
@@ -110,7 +110,7 @@ async def test_create_ticket_replies_with_ticket_id(ctx) -> None:
     )
     assert reply.payload == {"ticketId": "o-1"}
     assert await ticket_state(db) == "CREATE_PENDING"
-    # Aynı komut yeni message_id ile tekrar gelirse ikinci ticket açılmaz, yine SUCCESS döner.
+    # The same command with a new message_id opens no second ticket and still returns SUCCESS.
     await consumer.handle(create_ticket())
     assert [r.outcome for r in await outbox(db, "reply")] == [Outcome.SUCCESS] * 2
     async with db.session_factory() as session:
@@ -141,7 +141,7 @@ async def test_approve_or_reject_is_idempotent(ctx, command_type, expected_state
     await restaurant()
     await consumer.handle(create_ticket())
     await consumer.handle(command(command_type))
-    await consumer.handle(command(command_type))  # saga yeniden denedi
+    await consumer.handle(command(command_type))  # saga retried
     assert await ticket_state(db) == expected_state
     replies = await outbox(db, "reply")
     assert [(r.type, r.outcome) for r in replies[1:]] == [
@@ -161,7 +161,7 @@ async def test_cancel_flow(ctx) -> None:
 
 
 async def test_cannot_cancel_accepted_ticket(ctx) -> None:
-    """Pivot adım başarısız olur (geç kalmış iptal, S6)."""
+    """The pivot step fails (late cancellation)."""
     client, db = ctx
     await restaurant()
     await awaiting_ticket()
@@ -178,8 +178,8 @@ async def test_cannot_cancel_accepted_ticket(ctx) -> None:
     ("setup", "command_type", "reason"),
     [
         (False, "ApproveTicket", TICKET_NOT_FOUND),
-        (True, "ConfirmCancelTicket", INVALID_TICKET_STATE),  # iptal başlamadan onay
-        (True, "BeginCancelTicket", INVALID_TICKET_STATE),  # saga daha bitmemiş
+        (True, "ConfirmCancelTicket", INVALID_TICKET_STATE),  # approved before the cancel starts
+        (True, "BeginCancelTicket", INVALID_TICKET_STATE),  # saga not finished yet
     ],
 )
 async def test_invalid_commands_fail(ctx, setup, command_type, reason) -> None:
@@ -193,10 +193,11 @@ async def test_invalid_commands_fail(ctx, setup, command_type, reason) -> None:
 
 
 async def test_reject_ticket_without_ticket_succeeds(ctx) -> None:
-    """Compensation idempotenttir: ticket hiç açılmadıysa (CreateTicket zaman aşımı / FAILURE)
-    RejectTicket yine SUCCESS döner; yoksa saga FAILED olur, sipariş takılı kalırdı."""
+    """Compensation is idempotent: if the ticket was never created (CreateTicket timeout/FAILURE)
+    RejectTicket still returns SUCCESS; otherwise the saga would be FAILED and the order stuck.
+    """
     _, db = ctx
-    await consumer.handle(create_ticket(restaurant_id="r-unknown"))  # FAILURE, ticket yok
+    await consumer.handle(create_ticket(restaurant_id="r-unknown"))  # FAILURE, no ticket
     await consumer.handle(command("RejectTicket"))
     reply = await last_reply(db)
     assert (reply.type, reply.outcome) == ("RejectTicketReply", Outcome.SUCCESS)
@@ -209,7 +210,7 @@ async def test_delivery_picked_up(ctx) -> None:
     await restaurant()
     await awaiting_ticket()
     picked_up = event("DeliveryPickedUp", {"deliveryId": "d-1", "orderId": "o-1"}, "delivery")
-    await consumer.handle(picked_up)  # ticket hazır değil → atlanır
+    await consumer.handle(picked_up)  # ticket not ready -> skipped
     assert await ticket_state(db) == "AWAITING_ACCEPTANCE"
     await client.post(f"{BASE}/o-1/accept", json={"ready_by": ready_by()}, headers=OWNER)
     await client.post(f"{BASE}/o-1/preparing", headers=OWNER)
@@ -220,7 +221,7 @@ async def test_delivery_picked_up(ctx) -> None:
     assert await ticket_state(db) == "PICKED_UP"
 
 
-# --------------------------------------------------------------------------- restoran API'si
+# --- restaurant API ---
 
 
 async def test_role_and_ownership(ctx) -> None:
@@ -234,7 +235,7 @@ async def test_role_and_ownership(ctx) -> None:
     assert (await client.get(BASE, headers=other)).json() == []
     response = await client.post(f"{BASE}/o-1/accept", json={"ready_by": ready_by()}, headers=other)
     assert response.status_code == 404
-    # Restoranı olmayan restoran kullanıcısı
+    # Restaurant user without a restaurant
     assert (await client.get(BASE, headers=as_user("owner-3", "restaurant"))).json() == []
 
 
@@ -247,7 +248,7 @@ async def test_lifecycle_publishes_events(ctx) -> None:
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["state"] == "ACCEPTED"
     assert datetime.fromisoformat(accepted.json()["ready_by"]) == datetime.fromisoformat(when)
-    # Çift tıklama: değişiklik yok, ikinci event yok
+    # Double click: no change, no second event
     again = await client.post(f"{BASE}/o-1/accept", json={"ready_by": ready_by(90)}, headers=OWNER)
     assert again.status_code == 200
     assert again.json()["ready_by"] == accepted.json()["ready_by"]
@@ -289,9 +290,9 @@ async def test_cancel_pending_ticket_cannot_be_accepted(ctx) -> None:
 @pytest.mark.parametrize(
     "value",
     [
-        (datetime.now(UTC) - timedelta(minutes=5)).isoformat(),  # geçmiş
-        (datetime.now(UTC) + timedelta(hours=25)).isoformat(),  # çok ileri
-        "2026-12-22T19:30:00",  # saat dilimi yok
+        (datetime.now(UTC) - timedelta(minutes=5)).isoformat(),  # past
+        (datetime.now(UTC) + timedelta(hours=25)).isoformat(),  # too far ahead
+        "2026-12-22T19:30:00",  # no time zone
     ],
 )
 async def test_invalid_ready_by(ctx, value) -> None:
@@ -305,11 +306,11 @@ async def test_invalid_ready_by(ctx, value) -> None:
 async def test_ticket_list_filters(ctx) -> None:
     client, _ = ctx
     await restaurant()
-    await consumer.handle(create_ticket("o-pending"))  # saga sürüyor → görünmez
+    await consumer.handle(create_ticket("o-pending"))  # saga running -> hidden
     await awaiting_ticket("o-1")
     await awaiting_ticket("o-2")
     await consumer.handle(create_ticket("o-rejected"))
-    await consumer.handle(command("RejectTicket", "o-rejected"))  # görünmez
+    await consumer.handle(command("RejectTicket", "o-rejected"))  # hidden
     await client.post(f"{BASE}/o-2/accept", json={"ready_by": ready_by()}, headers=OWNER)
 
     listed = (await client.get(BASE, headers=OWNER)).json()
@@ -327,7 +328,7 @@ async def test_ticket_list_filters(ctx) -> None:
 
 @pytest.mark.parametrize("attempt", range(5))
 async def test_accept_and_cancel_race_has_single_winner(ctx, attempt) -> None:
-    """Satır kilidi: restoranın kabulü ile iptal komutu aynı anda gelirse yalnızca biri kazanır."""
+    """Row lock: if the accept and the cancel command arrive together, only one wins."""
     client, db = ctx
     await restaurant()
     await awaiting_ticket()

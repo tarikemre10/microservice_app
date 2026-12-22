@@ -1,5 +1,5 @@
-// Order History servisi için yalnızca kendi veritabanına yetkili kullanıcı.
-// Mongo yalnızca ilk açılışta (boş volume) çalıştırır.
+// User with access only to the Order History database. Mongo runs this only on first start (empty
+// volume).
 db = db.getSiblingDB("order_history");
 db.createUser({
   user: "order_history",

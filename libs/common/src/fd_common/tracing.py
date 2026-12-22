@@ -1,13 +1,13 @@
-"""Dağıtık izleme (OpenTelemetry → OTLP → Jaeger).
+"""Distributed tracing (OpenTelemetry -> OTLP -> Jaeger).
 
-- HTTP: FastAPI enstrümantasyonu; gelen `traceparent` (Traefik'ten) ebeveyn olur.
-- Kafka: outbox'a yazılan her mesajın header'ına `traceparent` eklenir (`inject_context`);
-  consumer bu bağlamı çıkarıp (`extract_context`) kendi span'ini onun çocuğu olarak açar.
-  Böylece bir siparişin HTTP isteği, saga komutları/cevapları ve event'leri tek trace olur.
-- DB/Redis/Mongo çağrıları, içinde bulundukları isteğin ya da mesajın altına girer.
+- HTTP: FastAPI instrumentation; the incoming `traceparent` (from Traefik) becomes the parent.
+- Kafka: every outbox message gets a `traceparent` header (`inject_context`); the consumer
+  extracts it (`extract_context`) and opens its span as a child. An order's HTTP request, saga
+  commands/replies and events form a single trace.
+- DB/Redis/Mongo calls appear under the request or message they belong to.
 
-`OTEL_EXPORTER_OTLP_ENDPOINT` ayarlı değilse hiçbir exporter kurulmaz: OpenTelemetry'nin
-varsayılan no-op sağlayıcısı kalır, testler ve yerel çalıştırma etkilenmez.
+Without `OTEL_EXPORTER_OTLP_ENDPOINT` no exporter is installed: OpenTelemetry's default no-op
+provider stays, so tests and local runs are unaffected.
 """
 
 import logging
@@ -35,18 +35,18 @@ from fd_common.config import BaseServiceSettings
 logger = logging.getLogger("fd.tracing")
 tracer = trace.get_tracer("fd_common")
 
-# Healthcheck'ler ve Prometheus kazımaları trace üretmesin (FastAPI enstrümantasyonu regex'i).
+# Healthchecks and Prometheus scrapes produce no traces (FastAPI instrumentation regex).
 EXCLUDED_URLS = "/health/,/metrics"
 
 _provider: TracerProvider | None = None
 
 
 class DropOrphanClientSpans(Sampler):
-    """Ebeveyni olmayan CLIENT span'lerini (DB/Redis/Mongo çağrıları) atar.
+    """Drops CLIENT spans without a parent (DB/Redis/Mongo calls).
 
-    Outbox publisher'ın 0,5 sn'lik sorguları, readiness ping'leri gibi bir isteğe ya da
-    mesaja ait olmayan arka plan çağrıları Jaeger'ı binlerce tek span'lik trace ile doldurmasın.
-    Bir isteğin/mesajın içindeki çağrılar ParentBased sayesinde ebeveynin kararını izler.
+    Background calls like the outbox publisher's 0.5s queries or readiness pings would otherwise
+    fill Jaeger with thousands of single-span traces. Calls inside a request/message follow the
+    parent's decision via ParentBased.
     """
 
     def should_sample(
@@ -76,11 +76,13 @@ def build_provider(service_name: str, processor: SpanProcessor) -> TracerProvide
 
 
 def setup_tracing(app: FastAPI, settings: BaseServiceSettings) -> None:
-    """create_app çağırır. Exporter yalnızca endpoint ayarlıysa kurulur (süreç başına bir kez)."""
+    """Called by create_app. The exporter is installed only if the endpoint is set (once per
+    process).
+    """
     global _provider
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
-    # Sağlayıcı yoksa no-op çalışır; bu yüzden uygulama her durumda enstrümante edilir.
+    # Without a provider it is a no-op, so the app is always instrumented.
     FastAPIInstrumentor.instrument_app(
         app, excluded_urls=EXCLUDED_URLS, exclude_spans=["receive", "send"]
     )
@@ -98,7 +100,7 @@ def setup_tracing(app: FastAPI, settings: BaseServiceSettings) -> None:
 
 
 def _instrument_optional_clients() -> None:
-    """Redis ve Mongo istemcileri yalnızca onları kullanan servisin imajında kuruludur."""
+    """Redis and Mongo clients are installed only in the images of services that use them."""
     if find_spec("redis"):
         from opentelemetry.instrumentation.redis import RedisInstrumentor
 
@@ -110,7 +112,7 @@ def _instrument_optional_clients() -> None:
 
 
 def instrument_engine(engine: AsyncEngine) -> None:
-    """SQL sorgularını span olarak kaydeder (yalnızca izleme açıksa)."""
+    """Records SQL queries as spans (only when tracing is on)."""
     if _provider is None:
         return
     from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
@@ -119,13 +121,13 @@ def instrument_engine(engine: AsyncEngine) -> None:
 
 
 def shutdown_tracing() -> None:
-    """Kuyruktaki span'leri gönderir (servis kapanırken)."""
+    """Flushes queued spans (on shutdown)."""
     if _provider is not None:
         _provider.force_flush(timeout_millis=3000)
 
 
 def inject_context(headers: dict[str, str]) -> None:
-    """Aktif span bağlamını (W3C `traceparent`) mesaj header'larına yazar."""
+    """Writes the active span context (W3C `traceparent`) into message headers."""
     propagate.inject(headers)
 
 

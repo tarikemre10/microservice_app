@@ -1,15 +1,14 @@
 name: fooddelivery
 
-# Ortak altyapı. İş servisleri sonraki aşamalarda bu dosyaya eklenir.
-# Servisler Traefik'e yalnızca Docker label'larıyla kayıt olur (Docker provider = service discovery).
+# Shared infrastructure and services. Services register with Traefik only through Docker labels
+# (Docker provider = service discovery).
 
-# Tüm Python servislerinin ortak ayarları (chassis). Servis bloğu bunu `<<: *service` ile alır.
-# Gateway: her servis router'ı şu middleware zincirini taşır:
-#   fd-ratelimit@file, fd-retry@file (infra/traefik/dynamic.yml), fd-auth@docker.
-# Her servisin load balancer'ı 2 sn'de bir /health/live'ı yoklar: kapanan kopya havuzdan
-# hemen çıkar (aktif health check; Docker'ın kendi kontrolü 10 sn aralıklı).
-# fd-auth (auth servisinde tanımlı ForwardAuth) token'ı doğrular ve X-User-Id / X-User-Role
-# header'larını isteğe yazar; istemcinin gönderdiğini siler.
+# Common settings for all Python services (chassis), used via `<<: *service`. Every service router
+# uses the middleware chain fd-ratelimit@file, fd-retry@file (infra/traefik/dynamic.yml) and
+# fd-auth@docker. Each load balancer probes /health/live every 2s, so a stopping replica leaves the
+# pool immediately (Docker's own healthcheck runs every 10s). fd-auth (ForwardAuth defined on the
+# auth service) validates the token, sets X-User-Id / X-User-Role and strips any values sent by the
+# client.
 x-service: &service
   restart: unless-stopped
   networks: [fooddelivery]
@@ -31,7 +30,7 @@ x-service: &service
 
 services:
 
-  # ---------------------------------------------------------------- servisler
+  # --- services ---
 
   auth:
     <<: *service
@@ -58,13 +57,13 @@ services:
       - traefik.http.services.auth.loadbalancer.healthcheck.path=/api/auth/health/live
       - traefik.http.services.auth.loadbalancer.healthcheck.interval=2s
       - traefik.http.services.auth.loadbalancer.healthcheck.timeout=1s
-      # Giriş isteği için ayrı, daha sıkı sınırlı router (Aşama 12).
+      # Separate, stricter rate-limited router for login.
       - traefik.http.routers.auth-login.rule=Path(`/api/auth/login`)
       - traefik.http.routers.auth-login.entrypoints=http
       - traefik.http.routers.auth-login.priority=100
       - traefik.http.routers.auth-login.service=auth
       - traefik.http.routers.auth-login.middlewares=fd-login-ratelimit@file,fd-retry@file,fd-auth@docker
-      # ForwardAuth middleware'i: tüm servis router'ları bunu kullanır (Access token deseni).
+      # ForwardAuth middleware used by every service router (access token pattern).
       - traefik.http.middlewares.fd-auth.forwardauth.address=http://auth:8000/api/auth/verify
       - traefik.http.middlewares.fd-auth.forwardauth.authResponseHeaders=X-User-Id,X-User-Role
 
@@ -220,7 +219,7 @@ services:
       - traefik.http.services.delivery.loadbalancer.healthcheck.interval=2s
       - traefik.http.services.delivery.loadbalancer.healthcheck.timeout=1s
 
-  # CQRS okuma modeli: Postgres'i yok, MongoDB kullanır (Alembic de yok).
+  # CQRS read model: uses MongoDB instead of Postgres (no Alembic).
   order-history:
     <<: *service
     build:
@@ -250,9 +249,9 @@ services:
       - traefik.http.services.order-history.loadbalancer.healthcheck.interval=2s
       - traefik.http.services.order-history.loadbalancer.healthcheck.timeout=1s
 
-  # Arayüz (React, nginx). API ile aynı adresten sunulur: CORS gerekmez. /api hariç her yol
-  # buraya gelir. /api açıkça dışlanır: kapalı bir servisin router'ı Traefik'ten kalkınca
-  # istekleri nginx'e düşüp 405 HTML almasın, gateway 404 dönsün (S30).
+  # Frontend (React, nginx), served from the same origin as the API, so no CORS. Every path except
+  # /api comes here. /api is excluded so that requests to a stopped service get a 404 from the
+  # gateway instead of a 405 HTML page from nginx.
   frontend:
     restart: unless-stopped
     build:
@@ -275,7 +274,7 @@ services:
       - traefik.http.routers.frontend.middlewares=fd-ratelimit@file
       - traefik.http.services.frontend.loadbalancer.server.port=80
 
-  # -------------------------------------------------------------- altyapı
+  # --- infrastructure ---
 
 
   traefik:
@@ -285,12 +284,13 @@ services:
       - --providers.docker
       - --providers.docker.exposedbydefault=false
       - --providers.docker.network=fooddelivery
-      # Yalnızca bu compose projesinin container'ları (makinedeki başka projeler karışmasın).
+      # Only containers of this compose project.
       - --providers.docker.constraints=Label(`com.docker.compose.project`,`fooddelivery`)
-      # İç ağda bağlantı ms'ler sürer. Kapanan bir kopyanın IP'si cevapsız kalırsa 30 sn
-      # (varsayılan) beklemek yerine 1 sn'de vazgeçilir; retry middleware diğer kopyaya gider.
+      # Connections on the internal network take milliseconds. If a stopped replica's IP does not
+      # answer, give up after 1s instead of the default 30s; the retry middleware tries another
+      # replica.
       - --serversTransport.forwardingTimeouts.dialTimeout=1s
-      # Rate limit ve retry middleware'leri (infra/traefik/dynamic.yml).
+      # Rate limit and retry middlewares (infra/traefik/dynamic.yml).
       - --providers.file.filename=/etc/traefik/dynamic.yml
       - --entrypoints.http.address=:80
       - --api.dashboard=true
@@ -298,11 +298,11 @@ services:
       - --ping=true
       - --accesslog=true
       - --log.level=INFO
-      # Gözlemlenebilirlik (Aşama 11): trace gateway'de başlar, traceparent servislere iletilir.
+      # Tracing starts at the gateway; traceparent is forwarded to the services.
       - --tracing.serviceName=traefik
       - --tracing.otlp.grpc.endpoint=jaeger:4317
       - --tracing.otlp.grpc.insecure=true
-      # Prometheus metrikleri api entrypoint'inde (8080) /metrics altında.
+      # Prometheus metrics on the api entrypoint (8080) under /metrics.
       - --metrics.prometheus=true
     ports:
       - "${GATEWAY_PORT:-8085}:80"
@@ -358,7 +358,7 @@ services:
           memory: 768m
     networks: [fooddelivery]
 
-  # Kısa ömürlü: topic'leri oluşturur ve çıkar.
+  # Short-lived: creates the topics and exits.
   kafka-init:
     image: apache/kafka:3.9.1
     depends_on:
@@ -467,9 +467,9 @@ services:
           memory: 128m
     networks: [fooddelivery]
 
-  # Servisler ve Traefik span'leri OTLP/gRPC ile 4317'ye gönderir (yalnızca iç ağ).
-  # Healthcheck yok: imajda shell/curl yok (S4). Kimse jaeger'a depends_on ile bağlanmaz;
-  # Jaeger kapalıyken exporter span'leri düşürür, iş akışı etkilenmez.
+  # Services and Traefik send spans via OTLP/gRPC to 4317 (internal network only). No healthcheck:
+  # the image has no shell/curl. Nothing depends_on jaeger; when it is down the exporter drops spans
+  # and the business flow is unaffected.
   jaeger:
     restart: unless-stopped
     image: jaegertracing/jaeger:2.10.0
@@ -481,7 +481,7 @@ services:
           memory: 384m
     networks: [fooddelivery]
 
-  # Metrikler: Prometheus servisleri 15 sn'de bir kazır (pull), Grafana gösterir.
+  # Prometheus scrapes the services every 15s; Grafana displays the metrics.
   prometheus:
     restart: unless-stopped
     image: prom/prometheus:v3.6.0
@@ -512,7 +512,7 @@ services:
         condition: service_healthy
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Variable not set}
-      # Demo kolaylığı: giriş yapmadan salt okunur görüntüleme.
+      # Demo convenience: read-only access without login.
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/food-delivery.json

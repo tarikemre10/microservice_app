@@ -1,4 +1,4 @@
-"""saga_instances tablosu ve orders.cancel_rejection_reason
+"""saga_instances table and orders.cancel_rejection_reason
 
 Revision ID: 0003
 Revises: 0002

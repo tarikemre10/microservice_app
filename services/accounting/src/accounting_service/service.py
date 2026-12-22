@@ -1,4 +1,4 @@
-"""Accounting servisinin sorguları (HTTP bilmez). Yetkilendirme saga komutlarıyla (handlers)."""
+"""Accounting queries. Authorization itself happens through saga commands (handlers)."""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +17,7 @@ class NotFound(ServiceError):
 
 async def get_payment(session: AsyncSession, consumer_id: str, order_id: str) -> Payment:
     payment = await session.get(Payment, order_id)
-    # Başkasının ödemesi için de NotFound (K83 ile aynı gerekçe).
+    # NotFound for someone else's payment too, so its existence is not revealed.
     if payment is None or payment.consumer_id != consumer_id:
         raise NotFound("Ödeme bulunamadı.")
     return payment

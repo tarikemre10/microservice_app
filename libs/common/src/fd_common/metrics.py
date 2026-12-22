@@ -1,5 +1,6 @@
-"""Prometheus metrikleri. Her servis kökte `/metrics` ucunu açar (gateway'e açık değildir,
-Prometheus iç ağdan kazır). Etiketler düşük kardinaliteli tutulur: yol yerine route şablonu.
+"""Prometheus metrics. Each service exposes `/metrics` at the root (not through the gateway;
+Prometheus scrapes the internal network). Labels use route templates, not paths, to keep
+cardinality low.
 """
 
 from fastapi import APIRouter, Response

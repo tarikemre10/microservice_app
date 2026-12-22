@@ -1,4 +1,4 @@
-"""Mesajlaşma: zarf, transactional outbox, polling publisher, idempotent consumer."""
+"""Messaging: envelope, transactional outbox, polling publisher, idempotent consumer."""
 
 from fd_common.messaging.consumer import BaseMessageConsumer, MessageConsumer
 from fd_common.messaging.envelope import Envelope, MessageKind, Outcome

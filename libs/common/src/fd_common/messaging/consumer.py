@@ -1,22 +1,21 @@
-"""Kafka consumer'ları (kitap: Idempotent message handling, s. 100).
+"""Kafka consumers (idempotent consumer pattern).
 
-İki katman vardır:
-- `BaseMessageConsumer`: veritabanından bağımsız Kafka döngüsü. Mesajı açar, türüne göre
-  handler'ı bulur, correlation id'yi (request_id) contextvar'a yükler. Kafka offset'i ancak
-  mesaj işlendikten ya da dead letter topic'e yazıldıktan sonra elle commit edilir: en az bir
-  kez teslim, mesaj hiçbir zaman sessizce kaybolmaz.
-- `MessageConsumer`: Postgres'li servislerin consumer'ı. Her mesaj için `processed_messages`
-  kaydı ve handler aynı DB transaction'ında çalışır: en az bir kez teslim + tekrarların
-  atlanması = mesaj etkin olarak bir kez işlenir.
+Two layers:
+- `BaseMessageConsumer`: storage-agnostic Kafka loop. Decodes the message, finds the handler by
+  type and loads the correlation id into a contextvar. The offset is committed manually only
+  after the message is processed or written to the dead letter topic: at-least-once delivery,
+  nothing is silently lost.
+- `MessageConsumer`: for Postgres services. The `processed_messages` row and the handler run in
+  the same transaction, so duplicates are skipped and each message takes effect exactly once.
 
-Hata yönetimi (Aşama 12):
-- **Geçici hata** (`is_transient`: DB/ağ bağlantısı kopuk): artan beklemeyle süresiz yeniden
-  denenir; partition bekler, bağımlılık geri gelince mesaj işlenir.
-- **Kalıcı hata** (kod hatası, beklenmeyen veri) ve bozuk mesaj: `max_attempts` denemeden sonra
-  `dead-letters` topic'ine orijinal baytlar + `dlq.*` header'larıyla yazılır, offset ilerler.
+Error handling:
+- Transient errors (`is_transient`: DB/network down) are retried forever with backoff; the
+  partition waits until the dependency is back.
+- Permanent errors (bugs, unexpected data) and undecodable messages go to `dead-letters` after
+  `max_attempts`, with the original bytes and `dlq.*` headers; the offset moves on.
 
-Başka bir depolama kullanan servis (ör. Order History / MongoDB) tabandan türeyip `_process`'i
-kendi idempotency yöntemiyle yazar.
+Services with other storage (e.g. Order History / MongoDB) subclass the base and implement
+`_process` with their own idempotency.
 """
 
 import asyncio
@@ -48,11 +47,11 @@ _ERROR_HEADER_LIMIT = 500
 
 
 class MalformedMessage(Exception):
-    """Zarf olarak çözülemeyen mesaj: doğrudan dead letter topic'e gider."""
+    """A message that cannot be decoded as an envelope goes straight to the dead letter topic."""
 
 
 class BaseMessageConsumer:
-    # create_app, True ise consumer'ı başlatmadan önce Postgres'i bağlar (attach_db).
+    # If True, create_app attaches Postgres before starting the consumer.
     needs_database = False
 
     def __init__(
@@ -75,7 +74,7 @@ class BaseMessageConsumer:
         self._last_error: BaseException | None = None
 
     def on(self, message_type: str) -> Callable[[AnyHandler], AnyHandler]:
-        """Bir mesaj türü için handler kaydeder: `@consumer.on("OrderCreated")`."""
+        """Registers a handler for a message type: `@consumer.on("OrderCreated")`."""
 
         def register(handler: AnyHandler) -> AnyHandler:
             self.handlers[message_type] = handler
@@ -84,18 +83,18 @@ class BaseMessageConsumer:
         return register
 
     def attach_producer(self, producer: AIOKafkaProducer) -> None:
-        """create_app bağlar: kalıcı hatalı mesajlar dead letter topic'e bununla yazılır."""
+        """Set by create_app; permanently failing messages are written to the DLQ with it."""
         self._producer = producer
 
     def is_transient(self, exc: BaseException) -> bool:
-        """Bağımlılık geri gelince kendiliğinden düzelecek hata mı? Alt sınıflar genişletir."""
+        """Will this error fix itself when the dependency comes back? Subclasses extend it."""
         return isinstance(exc, OSError | TimeoutError)
 
     @property
     def is_running(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    # ----------------------------------------------------------------------- Kafka döngüsü
+    # --- Kafka loop ---
 
     async def start_consuming(self, bootstrap_servers: str) -> None:
         self._consumer = AIOKafkaConsumer(
@@ -126,8 +125,8 @@ class BaseMessageConsumer:
             try:
                 await self._consumer.commit({tp: record.offset + 1})
             except Exception:
-                # Ör. uzun bir bekleme sırasında grup yeniden dengelendi. Mesaj tekrar gelir,
-                # idempotent consumer onu atlar; döngü durmamalı.
+                # E.g. the group rebalanced during a long wait. The message is redelivered and the
+                # idempotent consumer skips it; the loop must not stop.
                 logger.warning(
                     "offset commit failed",
                     exc_info=True,
@@ -147,7 +146,7 @@ class BaseMessageConsumer:
             return
         await self.handle(envelope, headers, topic=record.topic, record=record)
 
-    # ----------------------------------------------------------------------- işleme
+    # --- processing ---
 
     async def handle(
         self,
@@ -156,11 +155,11 @@ class BaseMessageConsumer:
         topic: str | None = None,
         record: ConsumerRecord | None = None,
     ) -> bool:
-        """Mesajı işler. Handler çalıştıysa True; atlandıysa (bilinmeyen tür, tekrar) ya da
-        dead letter topic'e gittiyse False.
+        """Processes a message. True if the handler ran; False if skipped (unknown type, duplicate)
+        or sent to the dead letter topic.
 
-        `headers` Kafka header'larıdır: içindeki `traceparent`, CONSUMER span'inin ebeveyni
-        olur; handler'ın DB çağrıları ve gönderdiği mesajlar bu span'in altına girer.
+        `traceparent` in the Kafka headers becomes the parent of the CONSUMER span, so the handler's
+        DB calls and sent messages appear under it.
         """
         handler = self.handlers.get(envelope.type)
         if handler is None:
@@ -203,9 +202,9 @@ class BaseMessageConsumer:
     async def _handle_with_retries(
         self, envelope: Envelope, handler: AnyHandler, log_extra: dict[str, str], span: Any
     ) -> str:
-        """Sonuç: "ok", "duplicate" ya da "failed" (kalıcı hata, denemeler tükendi).
+        """Returns "ok", "duplicate" or "failed" (permanent error, attempts exhausted).
 
-        Geçici hatalar deneme hakkından düşmez: bağımlılık geri gelene kadar beklenir.
+        Transient errors do not use up attempts: we wait until the dependency is back.
         """
         attempt = transient_streak = 0
         while True:
@@ -246,9 +245,11 @@ class BaseMessageConsumer:
         record: ConsumerRecord | None,
         topic: str | None = None,
     ) -> bool:
-        """Mesajı dead letter topic'e yazar. Kafka'ya ulaşılamazsa yazılana kadar dener: offset
-        ancak bundan sonra commit edilir ("ya işlendi ya DLQ'da"). Producer yoksa (testler)
-        yalnızca loglar ve False döner."""
+        """Writes the message to the DLQ, retrying until Kafka accepts it; the offset is committed
+        only
+        afterwards ("either processed or in the DLQ"). Without a producer (tests) it only logs and
+        returns False.
+        """
         dlq_headers = {
             **headers,
             "dlq.consumer": self.group_id,
@@ -278,12 +279,12 @@ class BaseMessageConsumer:
                 delay = min(delay * 2, self.max_backoff)
 
     async def _process(self, envelope: Envelope, handler: AnyHandler) -> bool:
-        """Handler'ı idempotent biçimde çalıştırır; mesaj daha önce işlendiyse False döner."""
+        """Runs the handler idempotently; returns False if the message was already processed."""
         raise NotImplementedError
 
 
 class MessageConsumer(BaseMessageConsumer):
-    """Postgres'li servisler: `processed_messages` kaydı ve handler aynı transaction'da."""
+    """Postgres services: the `processed_messages` row and the handler share one transaction."""
 
     needs_database = True
 
@@ -292,7 +293,7 @@ class MessageConsumer(BaseMessageConsumer):
         self._db: Database | None = None
 
     def attach_db(self, db: Database) -> None:
-        """create_app bağlar; testlerde Kafka'sız `handle()` çağırmak için de kullanılır."""
+        """Set by create_app; tests also use it to call `handle()` without Kafka."""
         self._db = db
 
     async def start(self, db: Database, bootstrap_servers: str) -> None:
@@ -300,7 +301,7 @@ class MessageConsumer(BaseMessageConsumer):
         await self.start_consuming(bootstrap_servers)
 
     def is_transient(self, exc: BaseException) -> bool:
-        # Bağlantı/sunucu hataları geçicidir; IntegrityError gibi veri hataları değildir.
+        # Connection/server errors are transient; data errors like IntegrityError are not.
         if isinstance(exc, OperationalError | InterfaceError):
             return True
         if isinstance(exc, DBAPIError) and exc.connection_invalidated:

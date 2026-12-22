@@ -1,5 +1,5 @@
 #!/bin/sh
-# Template'teki prestart.sh mantığı: önce migration, sonra uygulama.
+# Same idea as the template's prestart.sh: run migrations, then the app.
 set -e
 
 if [ -f alembic.ini ]; then

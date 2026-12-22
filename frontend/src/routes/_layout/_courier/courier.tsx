@@ -32,7 +32,8 @@ function Courier() {
   const queryClient = useQueryClient()
   const { showErrorToast } = useCustomToast()
 
-  // Yeni kayıtta kurye profili UserRegistered event'iyle birkaç yüz ms sonra oluşur (404).
+  // For a new user the courier profile arrives a few hundred ms later via UserRegistered (404 until
+  // then).
   const me = useQuery({
     queryKey: ["courier"],
     queryFn: deliveryApi.me,
@@ -219,7 +220,7 @@ function CurrentDelivery({
   )
 }
 
-/** Yeni bir teslimat atanınca bildirim; sayfa ilk açıldığında (veri gelene kadar) bildirim yok. */
+/** Notifies when a new delivery is assigned; no notification on first load. */
 function useAssignmentToast(loaded: boolean, currentId: string | undefined) {
   const previous = useRef<string | undefined | null>(null)
   useEffect(() => {

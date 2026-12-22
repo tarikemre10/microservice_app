@@ -1,11 +1,9 @@
-"""Restaurant servisinin veritabanı modelleri."""
-
 import uuid
 from datetime import datetime
 from decimal import Decimal
 
 from fd_common import Base
-from fd_common.messaging import OutboxMessage, ProcessedMessage  # metadata'ya kaydolsunlar
+from fd_common.messaging import OutboxMessage, ProcessedMessage  # registers the tables
 from sqlalchemy import DateTime, ForeignKey, Numeric, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -18,7 +16,7 @@ class Restaurant(Base):
     __tablename__ = "restaurants"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    # Her restoran kullanıcısının tek restoranı olur.
+    # Each restaurant user has a single restaurant.
     owner_user_id: Mapped[str] = mapped_column(String(36), unique=True)
     name: Mapped[str] = mapped_column(String(255))
     address: Mapped[str] = mapped_column(String(500))
@@ -32,8 +30,9 @@ class Restaurant(Base):
     )
 
     def sorted_menu(self) -> list["MenuItem"]:
-        """Menü isme göre. Oluşturma/düzenleme sonrası bellekteki liste ekleme sırasındadır;
-        cevaplar ve event'ler hep aynı sırayı görsün."""
+        """Menu sorted by name. After create/edit the in-memory list is in insertion order;
+        responses and events should always see the same order.
+        """
         return sorted(self.menu, key=lambda m: (m.name.casefold(), m.id))
 
 

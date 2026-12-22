@@ -1,7 +1,4 @@
-"""Accounting servisinin HTTP uçları: müşterinin ödeme durumunu görmesi (bilgi amaçlı).
-
-Yalnızca HTTP katmanıdır; sorgu service.py'dedir.
-"""
+"""HTTP endpoints of Accounting: the customer can see the payment status (informational)."""
 
 from typing import Annotated
 

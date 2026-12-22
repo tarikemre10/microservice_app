@@ -1,6 +1,6 @@
 import { myRestaurantApi } from "@/api/restaurants"
 
-/** Restoran sahibinin restoranı; 404 "henüz yok" demek, tekrar denenmez. */
+/** The owner's restaurant; 404 means "not created yet" and is not retried. */
 export const myRestaurantQuery = {
   queryKey: ["my-restaurant"],
   queryFn: myRestaurantApi.get,

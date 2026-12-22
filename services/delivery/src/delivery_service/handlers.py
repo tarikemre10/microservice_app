@@ -1,10 +1,10 @@
-"""Delivery servisinin mesaj karşılayıcıları.
+"""Delivery message handlers.
 
-- `UserRegistered` (auth.events): kurye rolündeki kullanıcı için kurye profili.
-- `RestaurantCreated` (restaurant.events): alım adresi için restoran kopyası.
-- `OrderCreated` (order.events): teslimat adresi kopyası (K98).
-- `TicketAccepted` (kitchen.events): teslimat açılır, kurye atanmaya çalışılır.
-- `TicketReadyForPickup` (kitchen.events): kurye artık teslim alabilir.
+- `UserRegistered` (auth.events): courier profile for courier users.
+- `RestaurantCreated` (restaurant.events): restaurant copy for the pickup address.
+- `OrderCreated` (order.events): copy of the delivery address.
+- `TicketAccepted` (kitchen.events): opens the delivery and tries to assign a courier.
+- `TicketReadyForPickup` (kitchen.events): the courier can now pick it up.
 """
 
 import logging
@@ -51,8 +51,8 @@ async def on_restaurant_created(session: AsyncSession, event: Envelope) -> None:
             set_={"name": stmt.excluded.name, "address": stmt.excluded.address},
         )
     )
-    # Farklı topic'lerden geldikleri için TicketAccepted önce işlenmiş olabilir (ör. delivery
-    # restaurant.events'te geride kaldı): eksik kalan alım bilgilerini doldur (OrderCreated gibi).
+    # They come from different topics, so TicketAccepted may be processed first (e.g. delivery lags
+    # on restaurant.events): fill in the missing pickup info, like OrderCreated does.
     await session.execute(
         update(Delivery)
         .where(Delivery.restaurant_id == payload["restaurantId"], Delivery.pickup_address.is_(None))
@@ -68,7 +68,8 @@ async def on_order_created(session: AsyncSession, event: Envelope) -> None:
         .values(order_id=order_id, delivery_address=address)
         .on_conflict_do_nothing(index_elements=[DeliveryOrderAddress.order_id])
     )
-    # Farklı topic'lerden geldikleri için TicketAccepted önce işlenmiş olabilir: adresi doldur.
+    # They come from different topics, so TicketAccepted may be processed first: fill in the
+    # address.
     await session.execute(
         update(Delivery)
         .where(Delivery.id == order_id, Delivery.delivery_address.is_(None))
@@ -82,7 +83,7 @@ async def on_ticket_accepted(session: AsyncSession, event: Envelope) -> None:
     order_id = payload["orderId"]
     await lock_assignments(session)
     if await session.get(Delivery, order_id) is not None:
-        return  # aynı event tekrar geldi
+        return  # same event again
     restaurant = await session.get(DeliveryRestaurant, payload["restaurantId"])
     address = await session.get(DeliveryOrderAddress, order_id)
     delivery = Delivery(
@@ -107,7 +108,7 @@ async def on_ticket_ready(session: AsyncSession, event: Envelope) -> None:
     order_id = event.payload["orderId"]
     delivery = await session.get(Delivery, order_id, with_for_update=True)
     if delivery is None:
-        # Aynı topic ve anahtarla geldikleri için TicketAccepted her zaman önce işlenir.
+        # Same topic and key, so TicketAccepted is always processed first.
         logger.warning("ticket ready for unknown delivery", extra={"order_id": order_id})
         return
     delivery.ready_for_pickup = True

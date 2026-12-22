@@ -35,7 +35,7 @@ describe("cart storage", () => {
   it("keeps each user's cart separate", () => {
     const ayse = withItem("ayse")
     expect(loadCart("ayse", newKey)).toEqual(ayse)
-    // Aynı tarayıcıda başka kullanıcı: önceki kullanıcının sepeti görünmez.
+    // Another user in the same browser does not see the previous user's cart.
     expect(loadCart("mehmet", newKey).lines).toEqual([])
     expect(store.has(cartStorageKey("ayse"))).toBe(true)
   })

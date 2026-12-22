@@ -7,7 +7,7 @@ from opentelemetry import trace
 
 from fd_common.context import request_id_var
 
-# LogRecord'un standart alanları; bunların dışındakiler (extra=...) JSON'a eklenir.
+# Standard LogRecord fields; anything else (extra=...) is added to the JSON.
 _STANDARD_ATTRS = set(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {
     "message",
     "asctime",
@@ -29,7 +29,7 @@ class JsonFormatter(logging.Formatter):
             "request_id": request_id_var.get(),
             "message": record.getMessage(),
         }
-        # Aktif span varsa: log satırından Jaeger'daki trace'e geçilebilsin.
+        # Link the log line to the trace in Jaeger when a span is active.
         span_context = trace.get_current_span().get_span_context()
         if span_context.is_valid:
             payload["trace_id"] = format(span_context.trace_id, "032x")
@@ -43,7 +43,7 @@ class JsonFormatter(logging.Formatter):
 
 
 def configure_logging(service: str, level: str = "INFO") -> None:
-    """Tüm logları (uvicorn dahil) stdout'a tek satır JSON olarak yazar."""
+    """Writes all logs (uvicorn included) to stdout as single-line JSON."""
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter(service))
     root = logging.getLogger()
@@ -53,7 +53,7 @@ def configure_logging(service: str, level: str = "INFO") -> None:
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True
-    # İstek logunu CorrelationIdMiddleware yazar; uvicorn'un erişim logu tekrar olur.
+    # CorrelationIdMiddleware writes the request log; uvicorn's access log would duplicate it.
     access = logging.getLogger("uvicorn.access")
     access.handlers.clear()
     access.propagate = False

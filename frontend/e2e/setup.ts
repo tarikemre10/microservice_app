@@ -1,11 +1,11 @@
-/** Test verisi API üzerinden kurulur; arayüz testi yalnızca ekranları yürütür. */
+/** Test data is created through the API; the UI test only drives the screens. */
 import type { APIRequestContext } from "@playwright/test"
 import { expect } from "@playwright/test"
 
 export const PASSWORD = "E2eTest1234!"
 const SEED_COURIERS = ["ali.kurye@example.com", "zeynep.kurye@example.com"]
 
-/** 429'da (login limiti) `Retry-After` kadar bekleyip yeniden dener. */
+/** Retries after `Retry-After` on 429 (login rate limit). */
 async function call(
   request: APIRequestContext,
   method: "get" | "post" | "put",
@@ -49,7 +49,7 @@ async function register(
   return { email, name, token }
 }
 
-/** Event'le oluşan kopyayı bekler (profil, restoran kopyası). */
+/** Waits for a replica created by an event (profile, restaurant copy). */
 async function until200(
   request: APIRequestContext,
   url: string,
@@ -69,7 +69,8 @@ async function until200(
 export async function setupWorld(request: APIRequestContext) {
   const suffix = Math.random().toString(36).slice(2, 10)
 
-  // Teslimat testin kuryesine gitsin: seed kuryeleri molaya (geri alınacaklar listesi döner).
+  // Send the delivery to the test courier: put seed couriers on a break (returns the ones to
+  // restore).
   const restore: string[] = []
   for (const email of SEED_COURIERS) {
     const token = await login(request, email, "Demo1234!")
@@ -122,7 +123,8 @@ export async function setupWorld(request: APIRequestContext) {
   )
   await until200(request, "/delivery/couriers/me", courier.token)
 
-  // Test sonunda: testin kuryesi molaya (sonraki koşularda teslimat almasın), seed kuryeleri geri.
+  // After the test: the test courier goes on a break (so later runs do not get deliveries) and seed
+  // couriers come back.
   const restoreCouriers = async () => {
     await call(request, "put", "/delivery/couriers/me/availability", {
       headers: auth(courier.token),

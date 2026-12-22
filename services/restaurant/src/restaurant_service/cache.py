@@ -1,8 +1,9 @@
-"""Restoran/menü okumaları için Redis cache (cache-aside).
+"""Redis cache for restaurant/menu reads (cache-aside).
 
-Okuma: önce cache'e bakılır, yoksa DB'den okunup cache'e yazılır (TTL ile).
-Yazma: DB commit'inden sonra ilgili anahtarlar silinir; bir sonraki okuma tazeyi getirir.
-Cache bir hızlandırıcıdır, bağımlılık değildir: Redis hatası loglanır ve istek DB'den karşılanır.
+Read: check the cache first, otherwise read the DB and cache the result (with a TTL).
+Write: delete the affected keys after the DB commit; the next read loads fresh data.
+The cache only speeds things up and is not a dependency: Redis errors are logged and the
+request is served from the DB.
 """
 
 import json
@@ -35,7 +36,7 @@ class Cache:
     def from_url(cls, url: str | None, ttl_seconds: int) -> "Cache":
         if not url:
             return cls(None, ttl_seconds)
-        # Kısa zaman aşımları: Redis yanıt vermezse istek uzun süre beklemesin.
+        # Short timeouts so requests do not wait long when Redis does not answer.
         client = Redis.from_url(url, socket_timeout=0.5, socket_connect_timeout=0.5)
         return cls(client, ttl_seconds)
 
@@ -44,7 +45,7 @@ class Cache:
             return None
         try:
             raw = await self.client.get(key)
-        except Exception as exc:  # noqa: BLE001 - cache hatası isteği bozmamalı
+        except Exception as exc:  # noqa: BLE001 - a cache error must not break the request
             logger.warning("cache get failed", extra={"key": key, "error": str(exc)})
             return None
         return json.loads(raw) if raw is not None else None
@@ -63,7 +64,7 @@ class Cache:
         try:
             await self.client.delete(*keys)
         except Exception as exc:  # noqa: BLE001
-            # Silinemeyen anahtar en geç TTL dolunca tazelenir.
+            # A key that could not be deleted is refreshed when its TTL expires at the latest.
             logger.warning("cache invalidate failed", extra={"keys": keys, "error": str(exc)})
 
     async def close(self) -> None:

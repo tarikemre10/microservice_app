@@ -1,7 +1,6 @@
-# Prometheus kazıma ayarları (Aşama 11).
-# Servisler /metrics ucunu yalnızca iç ağda açar (Traefik yönlendirmez).
-# dns_sd: Docker DNS'i servis adını bütün kopyaların IP'lerine çözer; `--scale order=3`
-# ile çalıştırılan her kopya ayrı bir hedef (instance) olarak görünür.
+# Prometheus scrape config. Services expose /metrics only on the internal network. dns_sd: Docker
+# DNS resolves a service name to the IPs of all replicas, so each replica started with `--scale
+# order=3` shows up as a separate target (instance).
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -14,7 +13,7 @@ scrape_configs:
         port: 8000
         refresh_interval: 30s
     relabel_configs:
-      # __meta_dns_name = sorgulanan servis adı → "service" etiketi.
+      # __meta_dns_name = queried service name -> "service" label.
       - source_labels: [__meta_dns_name]
         target_label: service
 

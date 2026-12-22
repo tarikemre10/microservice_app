@@ -1,4 +1,4 @@
-"""Consumer servisi: mesaj karşılayıcıları (Kafka'sız, gerçek Postgres) ve API."""
+"""Consumer: message handlers (no Kafka, real Postgres) and API."""
 
 from collections.abc import AsyncIterator
 
@@ -56,8 +56,8 @@ async def test_customer_registration_creates_profile_once(ctx) -> None:
     _, db = ctx
     event = user_registered("c-1")
     assert await consumer.handle(event)
-    assert not await consumer.handle(event)  # aynı mesaj tekrar gelirse atlanır
-    # Farklı message_id ile aynı kullanıcı gelse de tek profil kalır.
+    assert not await consumer.handle(event)  # the same message again is skipped
+    # The same user with another message_id still leaves one profile.
     assert await consumer.handle(user_registered("c-1"))
     async with db.session_factory() as session:
         profiles = (await session.scalars(select(Consumer))).all()
@@ -113,7 +113,7 @@ async def test_me_endpoint(ctx) -> None:
     customer = as_user("c-1", "customer")
     assert (await client.get(url)).status_code == 401
     assert (await client.get(url, headers=as_user("r", "courier"))).status_code == 403
-    # Profil henüz yok (event işlenmedi) → 404
+    # No profile yet (event not processed) -> 404
     assert (await client.get(url, headers=customer)).status_code == 404
     await consumer.handle(user_registered("c-1"))
     response = await client.get(url, headers=customer)

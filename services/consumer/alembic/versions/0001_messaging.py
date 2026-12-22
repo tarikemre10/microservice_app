@@ -1,4 +1,4 @@
-"""messaging: outbox ve processed_messages tabloları
+"""messaging: outbox and processed_messages tables
 
 Revision ID: 0001
 Revises:

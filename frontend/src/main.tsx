@@ -17,7 +17,7 @@ import { routeTree } from "./routeTree.gen"
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // 4xx tekrar denenmez (sonuç değişmez); ağ ve 5xx hataları bir kez daha denenir.
+      // 4xx is not retried (the result would not change); network and 5xx errors are retried once.
       retry: (count, error) =>
         !(error instanceof ApiError && error.status < 500) && count < 1,
       refetchOnWindowFocus: false,
@@ -33,7 +33,7 @@ const router = createRouter({
   defaultPreload: "intent",
 })
 
-// Süresi dolmuş/geçersiz token: http.ts token'ı siler, burada girişe gönderilir.
+// Expired/invalid token: http.ts removes it, here we go to login.
 setUnauthorizedHandler(() => {
   queryClient.clear()
   router.navigate({ to: "/login" })

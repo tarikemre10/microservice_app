@@ -1,8 +1,4 @@
-"""Restaurant servisinin HTTP uçları: restoran ve menü yönetimi, cache'li okumalar.
-
-Yalnızca HTTP katmanıdır: isteği doğrular (schemas), iş akışını service.py'ye bırakır ve
-servis hatalarını HTTP status'una çevirir.
-"""
+"""HTTP endpoints of Restaurant: restaurant and menu management, cached reads."""
 
 from typing import Annotated, NoReturn
 
@@ -38,9 +34,6 @@ def _to_http(exc: service.ServiceError) -> NoReturn:
     raise HTTPException(_STATUS[type(exc)], exc.message) from exc
 
 
-# --------------------------------------------------------------------------- okuma (herkes)
-
-
 @router.get("")
 async def list_restaurants(session: SessionDep, cache: CacheDep) -> list[RestaurantSummary]:
     return await service.list_restaurants(session, cache)
@@ -64,14 +57,13 @@ async def get_restaurant(
         _to_http(exc)
 
 
-# --------------------------------------------------------------------------- yazma (sahibi)
-
-
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_restaurant(
     body: RestaurantCreate, user: OwnerDep, session: SessionDep, cache: CacheDep
 ) -> RestaurantDetail:
-    """Restoranı ilk menüsüyle oluşturur; aynı transaction'da `RestaurantCreated` yayınlanır."""
+    """Creates the restaurant with its first menu; `RestaurantCreated` is published in the same
+    transaction.
+    """
     try:
         restaurant = await service.create_restaurant(session, cache, user.id, body)
     except service.ServiceError as exc:
@@ -83,7 +75,9 @@ async def create_restaurant(
 async def revise_menu(
     restaurant_id: str, body: MenuIn, user: OwnerDep, session: SessionDep, cache: CacheDep
 ) -> RestaurantDetail:
-    """Menüyü tamamen değiştirir (id'li güncellenir, id'siz eklenir, olmayan silinir)."""
+    """Replaces the whole menu (items with an id are updated, without an id added, missing ones
+    deleted).
+    """
     try:
         restaurant = await service.revise_menu(session, cache, user.id, restaurant_id, body)
     except service.ServiceError as exc:

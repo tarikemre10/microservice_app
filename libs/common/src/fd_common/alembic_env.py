@@ -1,4 +1,4 @@
-"""Servislerin alembic/env.py dosyalarının çağırdığı ortak async migration çalıştırıcısı."""
+"""Shared async migration runner called by each service's alembic/env.py."""
 
 import asyncio
 

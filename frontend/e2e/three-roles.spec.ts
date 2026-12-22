@@ -30,7 +30,7 @@ test("üç rol bir siparişi arayüzden teslim eder", async ({
     await courier.getByTestId("toggle-availability").click()
     await expect(courier.getByTestId("availability")).toHaveText("Müsait")
 
-    // Müşteri: restoran → menü → sepet → sipariş
+    // Customer: restaurant -> menu -> cart -> order
     const customer = await signIn(browser, world.customer.email)
     await expect(customer).toHaveURL(/\/restaurants$/)
     await customer
@@ -56,14 +56,15 @@ test("üç rol bir siparişi arayüzden teslim eder", async ({
     await expect(customer).toHaveURL(/\/orders\/[0-9a-f-]+$/)
     await status(customer, "Restoranın onayı bekleniyor")
 
-    // Restoran: bildirim, kabul, hazırlık
+    // Restaurant: notification, accept, prepare
     await expect(kitchen.getByText("Yeni sipariş")).toBeVisible()
     const ticket = kitchen.getByTestId("ticket-card").first()
     await ticket.getByTestId("accept-ticket").click()
     await status(customer, "Restoran kabul etti")
 
-    // Kurye: atandı ama restoran hazır demeden alamaz
-    // Yığında yarım kalmış eski bir teslimat varsa ilk müsait kurye onu alır: açık mesajla dur.
+    // Courier: assigned, but cannot pick up before the restaurant marks it ready. If an old
+    // unfinished delivery exists in the stack, the first available courier gets it: fail with a
+    // clear message.
     await expect(
       courier.getByTestId("current-delivery"),
       "teslimat bu testin restoranına ait olmalı (eski teslimat varsa: make clean && make up)",

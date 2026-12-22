@@ -1,4 +1,4 @@
-"""Müşterinin gördüğü durumun hesaplanması (docs/messaging.md §7), DB'siz unit testler."""
+"""Status shown to the customer (docs/messaging.md §7), unit tests without a DB."""
 
 import pytest
 from order_history_service.status import (
@@ -11,7 +11,7 @@ from order_history_service.status import (
 
 
 def view(*events: str, **extra) -> dict:
-    """Event'lerin `$max` ile yazacağı sıra numaralarını taklit eder (sıra fark etmez)."""
+    """Mimics the ranks events write with `$max` (order does not matter)."""
     doc: dict = dict(extra)
     for event in events:
         field, stage = EVENT_STAGES[event]
@@ -38,7 +38,7 @@ def test_most_advanced_stage_is_shown(events, code) -> None:
 
 
 def test_courier_assignment_does_not_change_main_status() -> None:
-    """rapor.md S1: CourierAssigned hazırlıktan önce gelse de durum geri gitmez."""
+    """CourierAssigned arriving before preparation does not move the status back."""
     early = view("OrderApproved", "TicketAccepted", "CourierAssigned", courierName="Ali")
     shown = display_status(early)
     assert (shown.code, shown.courier) == ("ACCEPTED", "Kurye: Ali")
@@ -70,7 +70,7 @@ def test_labels_are_turkish() -> None:
 
 
 def test_partial_view_before_order_created() -> None:
-    # OrderCreated henüz gelmemiş, sadece ticket event'i var.
+    # OrderCreated has not arrived yet, only a ticket event.
     assert display_status(view("TicketAccepted")).code == "ACCEPTED"
     assert display_status({}).code == "APPROVAL_PENDING"
 

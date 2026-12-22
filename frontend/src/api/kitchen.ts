@@ -24,7 +24,7 @@ const query = (states?: TicketState[]) =>
   states?.length ? `?${states.map((s) => `state=${s}`).join("&")}` : ""
 
 export const kitchenApi = {
-  /** Durum verilmezse sunucu aktif ticket'ları döner (kabul bekleyen → hazır). */
+  /** Without a status the server returns active tickets (awaiting acceptance -> ready). */
   list: (states?: TicketState[]) =>
     api<TicketOut[]>(`/kitchen/tickets${query(states)}`),
   accept: (id: string, readyBy: string) =>

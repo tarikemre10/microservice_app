@@ -1,4 +1,4 @@
-"""Food Delivery App microservice chassis (kitap: Microservice chassis deseni)."""
+"""Microservice chassis shared by all Food Delivery services."""
 
 from fd_common.app import create_app
 from fd_common.config import BaseServiceSettings

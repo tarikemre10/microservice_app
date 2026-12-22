@@ -1,7 +1,7 @@
-"""Kitchen domain'i: Ticket durum makinesi (saf Python, DB'siz test edilir).
+"""Kitchen domain: ticket state machine (pure Python, tested without a DB).
 
-Ticket, siparişin mutfaktaki karşılığıdır; id'si siparişin id'siyle aynıdır (K84).
-Saga komutları ve restoran API'si durumları yalnızca `apply` ile değiştirir.
+A ticket is the kitchen's view of an order; its id is the order id. Saga commands and the
+restaurant API change state only through `apply`.
 """
 
 from collections.abc import Mapping
@@ -9,21 +9,21 @@ from enum import StrEnum
 
 
 class TicketState(StrEnum):
-    CREATE_PENDING = "CREATE_PENDING"  # saga sürüyor, restoran henüz görmez
+    CREATE_PENDING = "CREATE_PENDING"  # saga running, not visible to the restaurant yet
     AWAITING_ACCEPTANCE = "AWAITING_ACCEPTANCE"
     CREATE_REJECTED = "CREATE_REJECTED"
     ACCEPTED = "ACCEPTED"
     PREPARING = "PREPARING"
     READY_FOR_PICKUP = "READY_FOR_PICKUP"
     PICKED_UP = "PICKED_UP"
-    CANCEL_PENDING = "CANCEL_PENDING"  # semantic lock: iptal sürerken kabul edilemez
+    CANCEL_PENDING = "CANCEL_PENDING"  # semantic lock: cannot be accepted while cancelling
     CANCELLED = "CANCELLED"
 
 
 class TicketAction(StrEnum):
-    APPROVE = "approve"  # ApproveTicket (Create Order Saga, adım 5)
+    APPROVE = "approve"  # ApproveTicket (Create Order Saga, step 5)
     REJECT = "reject"  # RejectTicket (Create Order Saga compensation)
-    ACCEPT = "accept"  # restoran kabul etti
+    ACCEPT = "accept"  # restaurant accepted
     START_PREPARING = "start_preparing"
     MARK_READY = "mark_ready"
     PICK_UP = "pick_up"  # DeliveryPickedUp
@@ -33,7 +33,7 @@ class TicketAction(StrEnum):
 
 S, A = TicketState, TicketAction
 
-# docs/messaging.md §6'daki Ticket durum makinesi. Tabloda olmayan her geçiş geçersizdir.
+# Ticket state machine from docs/messaging.md §6. Any transition not listed is invalid.
 TRANSITIONS: Mapping[tuple[TicketState, TicketAction], TicketState] = {
     (S.CREATE_PENDING, A.APPROVE): S.AWAITING_ACCEPTANCE,
     (S.CREATE_PENDING, A.REJECT): S.CREATE_REJECTED,
@@ -45,18 +45,18 @@ TRANSITIONS: Mapping[tuple[TicketState, TicketAction], TicketState] = {
     (S.READY_FOR_PICKUP, A.PICK_UP): S.PICKED_UP,
 }
 
-# Her eylemin vardığı durum tektir; ticket zaten oradaysa eylem tekrar sayılır.
+# Each action has one target state; if the ticket is already there the action is a repeat.
 TARGET: Mapping[TicketAction, TicketState] = {
     action: target for (_, action), target in TRANSITIONS.items()
 }
 
-# Restoranın kabul ettiği (artık iptal edilemeyen) durumlar.
+# States accepted by the restaurant (can no longer be cancelled).
 ACCEPTED_STATES = frozenset({S.ACCEPTED, S.PREPARING, S.READY_FOR_PICKUP, S.PICKED_UP})
 
-# Restoran ekranında varsayılan olarak listelenen durumlar.
+# States listed on the restaurant screen by default.
 ACTIVE_STATES = (S.AWAITING_ACCEPTANCE, S.ACCEPTED, S.PREPARING, S.READY_FOR_PICKUP)
 
-# Saga sürerken (CREATE_PENDING) ve saga'da reddedilen ticket'lar restorana hiç gösterilmez.
+# Tickets in a running saga (CREATE_PENDING) or rejected by the saga are never shown.
 HIDDEN_STATES = frozenset({S.CREATE_PENDING, S.CREATE_REJECTED})
 
 
@@ -68,10 +68,10 @@ class UnsupportedStateTransition(Exception):
 
 
 def apply(state: TicketState, action: TicketAction) -> tuple[TicketState, bool]:
-    """Yeni durumu ve durumun değişip değişmediğini döner.
+    """Returns the new state and whether it changed.
 
-    Ticket eylemin hedef durumundaysa (aynı komut/istek tekrar geldi) değişiklik yapılmaz:
-    saga'nın yeniden denemesi ve çift tıklama hata vermez, event de ikinci kez yayınlanmaz.
+    If the ticket is already in the target state (same command/request again) nothing changes:
+    saga retries and double clicks do not fail and no second event is published.
     """
     if TARGET[action] == state:
         return state, False

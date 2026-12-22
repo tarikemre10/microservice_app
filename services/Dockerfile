@@ -1,6 +1,6 @@
-# Tüm Python servisleri için ortak imaj. Build context: repo kökü.
+# Shared image for all Python services. Build context: repo root.
 #   docker build -f services/Dockerfile --build-arg SERVICE=auth .
-# Template'teki (full-stack-fastapi-template) uv adımlarından uyarlanmıştır.
+# Based on the uv steps of full-stack-fastapi-template.
 FROM python:3.13-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -15,13 +15,13 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.26 /uv /uvx /bin/
 ARG SERVICE
 ENV SERVICE=${SERVICE}
 
-# Bağımlılıklar + workspace paketleri (fd-common ve servis) sanal ortama kurulur.
-# Repo salt-okunur bağlanır; uv önbelleği build'ler arasında korunur.
+# Dependencies and workspace packages (fd-common and the service) go into the virtualenv. The repo
+# is mounted read-only; the uv cache is kept between builds.
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=.,target=/src \
     cd /src && uv sync --frozen --no-dev --no-editable --package "${SERVICE}-service"
 
-# Migration dosyaları (varsa; ör. Order History MongoDB kullanır, Alembic'i yoktur) ve başlangıç script'i
+# Migrations (if any; Order History uses MongoDB and has no Alembic) and the start script.
 RUN --mount=type=bind,source=services/${SERVICE},target=/svc \
     mkdir -p /app/service && \
     if [ -f /svc/alembic.ini ]; then cp -r /svc/alembic.ini /svc/alembic /app/service/; fi

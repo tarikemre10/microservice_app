@@ -29,7 +29,7 @@ import {
 import { formatCents, formatMoney, toCents } from "@/lib/money"
 
 const POLL_MS = 3000
-// Kurye siparişi aldıktan sonra iptal anlamsız; düğme gösterilmez (son kararı sunucu verir).
+// Cancelling makes no sense after pickup, so the button is hidden (the server has the final say).
 const NOT_CANCELLABLE = new Set(["PICKED_UP", "DELIVERED"])
 
 export const Route = createFileRoute("/_layout/_customer/orders/$orderId")({
@@ -45,7 +45,7 @@ function OrderDetail() {
   const queryClient = useQueryClient()
   const { showErrorToast, showSuccessToast } = useCustomToast()
 
-  // Okuma modeli olaylarla birkaç yüz ms geriden gelir (S19): yeni siparişte 404 "henüz yok" demek.
+  // The read model lags behind events by a few hundred ms: for a new order 404 means "not yet".
   const history = useQuery({
     queryKey: ["order-history", orderId],
     queryFn: () => orderHistoryApi.get(orderId),
@@ -56,7 +56,7 @@ function OrderDetail() {
       return code && isFinalStatus(code) ? false : POLL_MS
     },
   })
-  // İptal düğmesi ve iptal reddi nedeni sipariş servisinin kendi durumundan okunur.
+  // The cancel button and the cancel rejection reason come from the order service's own state.
   const order = useQuery({
     queryKey: ["orders", orderId],
     queryFn: () => ordersApi.get(orderId),

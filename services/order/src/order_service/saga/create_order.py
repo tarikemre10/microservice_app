@@ -1,19 +1,20 @@
-"""Create Order Saga (docs/messaging.md §3, kitap Tablo 4.1).
+"""Create Order Saga (docs/messaging.md §3).
 
-| # | Servis     | İşlem                    | Compensation          | Tür           | Aşımda   |
+| # | Service    | Action                   | Compensation          | Type          | Timeout  |
 |---|------------|--------------------------|-----------------------|---------------|----------|
-| 1 | order      | sipariş APPROVAL_PENDING | sipariş REJECTED      | compensatable | –        |
-| 2 | consumer   | VerifyConsumer           | –                     | salt okuma    | geri sar |
-| 3 | kitchen    | CreateTicket             | RejectTicket          | compensatable | geri sar |
-| 4 | accounting | AuthorizeCard            | ReverseAuthorization* | pivot         | geri sar |
-| 5 | kitchen    | ApproveTicket            | –                     | retriable     | tekrarla |
-| 6 | order      | sipariş APPROVED         | –                     | retriable     | –        |
+| 1 | order      | order APPROVAL_PENDING   | order REJECTED        | compensatable | –        |
+| 2 | consumer   | VerifyConsumer           | –                     | read-only     | rollback |
+| 3 | kitchen    | CreateTicket             | RejectTicket          | compensatable | rollback |
+| 4 | accounting | AuthorizeCard            | ReverseAuthorization* | pivot         | rollback |
+| 5 | kitchen    | ApproveTicket            | –                     | retriable     | retry    |
+| 6 | order      | order APPROVED           | –                     | retriable     | –        |
 
-1. adımın ileri yönü yoktur: sipariş, saga'yı başlatan istekte zaten oluşturulur.
+Step 1 has no forward action: the order is already created by the request that starts the saga.
 
-\* Pivot'tan sonraki adımlar başarısız olmadığı için bu compensation normal akışta hiç
-çalışmaz; yalnızca AuthorizeCard'ın kendisi zaman aşımına uğrarsa gönderilir. Kart bu arada
-onaylanmış olabilir: accounting iki komutu aynı partition'dan sırayla işler, ödeme REVERSED olur.
+* Steps after the pivot cannot fail, so this compensation never runs in the normal flow; it is
+sent only when AuthorizeCard itself times out. The card may have been authorized meanwhile:
+accounting processes both commands in order from the same partition and the payment ends up
+REVERSED.
 """
 
 from order_service import events

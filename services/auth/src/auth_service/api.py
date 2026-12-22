@@ -1,8 +1,4 @@
-"""Auth servisinin HTTP uçları: kayıt, giriş, profil ve gateway doğrulaması (ForwardAuth).
-
-Yalnızca HTTP katmanıdır: isteği doğrular (schemas), iş akışını service.py'ye bırakır ve
-servis hatalarını HTTP status'una (ve gerekiyorsa WWW-Authenticate header'ına) çevirir.
-"""
+"""HTTP endpoints of Auth: register, login, profile and gateway verification (ForwardAuth)."""
 
 from typing import Annotated, NoReturn
 
@@ -38,7 +34,7 @@ def _to_http(exc: service.ServiceError) -> NoReturn:
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 async def register(body: RegisterRequest, session: SessionDep) -> UserOut:
-    """Kullanıcı oluşturur ve aynı transaction'da `UserRegistered` event'ini outbox'a yazar."""
+    """Creates the user and writes `UserRegistered` to the outbox in the same transaction."""
     try:
         return UserOut.from_model(await service.register(session, body))
     except service.ServiceError as exc:
@@ -49,7 +45,7 @@ async def register(body: RegisterRequest, session: SessionDep) -> UserOut:
 async def login(
     form: Annotated[OAuth2PasswordRequestForm, Depends()], session: SessionDep
 ) -> Token:
-    """OAuth2 password akışı: `username` alanı e-postadır."""
+    """OAuth2 password flow: the `username` field is the email."""
     try:
         return Token(access_token=await service.login(session, form.username, form.password))
     except service.ServiceError as exc:
@@ -69,11 +65,11 @@ async def verify(
     response: Response,
     authorization: Annotated[str | None, Header()] = None,
 ) -> None:
-    """Traefik ForwardAuth ucu.
+    """Traefik ForwardAuth endpoint.
 
-    - Token yok → 200, header eklenmez (anonim istek; korumalı uçları servis reddeder).
-    - Token geçerli → 200 + X-User-Id / X-User-Role (Traefik bunları isteğe ekler).
-    - Token geçersiz / süresi dolmuş → 401 (istek servise hiç ulaşmaz).
+    - No token -> 200 without headers (anonymous; services reject protected endpoints).
+    - Valid token -> 200 + X-User-Id / X-User-Role (Traefik adds them to the request).
+    - Invalid or expired token -> 401 (the request never reaches the service).
     """
     try:
         user = service.verify_authorization(authorization)

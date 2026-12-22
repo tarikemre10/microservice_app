@@ -1,11 +1,10 @@
 #!/bin/bash
-# docs/messaging.md'deki topic'leri oluşturur. Tekrar çalıştırılması güvenlidir.
+# Creates the topics listed in docs/messaging.md. Safe to rerun.
 set -euo pipefail
 
-# Domain event'leri: süresiz saklanır (retention.ms=-1). Order History okuma modeli bu
-# topic'lerden baştan kurulabilir (make rebuild-order-history); varsayılan 7 günlük saklama
-# süresiyle daha eski siparişlerin geçmişi replay'de kaybolurdu. Kafka burada basit bir
-# event log'u görevi görür (ayrı bir event store yok).
+# Domain events are kept forever (retention.ms=-1) so the Order History read model can be rebuilt
+# from them (make rebuild-order-history). With the default 7-day retention older orders would be
+# lost on replay. Kafka acts as a simple event log here (no separate event store).
 EVENT_TOPICS=(
   auth.events
   restaurant.events
@@ -14,7 +13,7 @@ EVENT_TOPICS=(
   delivery.events
 )
 
-# Komut, cevap ve dead letter topic'leri: geçici mesajlar, varsayılan saklama süresi yeterli.
+# Command, reply and dead letter topics: transient messages, default retention is enough.
 OTHER_TOPICS=(
   consumer.commands
   kitchen.commands
@@ -30,7 +29,7 @@ for topic in "${EVENT_TOPICS[@]}" "${OTHER_TOPICS[@]}"; do
     --partitions "$TOPIC_PARTITIONS" --replication-factor 1
 done
 
-# Ayrı adım: topic önceden (eski ayarla) oluşturulmuşsa da süresiz saklamaya geçer.
+# Separate step so topics created earlier with the old setting also switch to infinite retention.
 for topic in "${EVENT_TOPICS[@]}"; do
   kafka kafka-configs.sh --alter --entity-type topics --entity-name "$topic" \
     --add-config retention.ms=-1

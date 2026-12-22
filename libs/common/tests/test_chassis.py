@@ -26,7 +26,7 @@ def make_client(readiness_checks=None) -> TestClient:
     return TestClient(app)
 
 
-# --- config ---------------------------------------------------------------
+# --- config ---
 
 
 def test_database_url_uses_asyncpg_driver() -> None:
@@ -38,7 +38,7 @@ def test_api_prefix_is_normalized() -> None:
     assert BaseServiceSettings(SERVICE_NAME="t", API_PREFIX="api/x/").API_PREFIX == "/api/x"
 
 
-# --- JSON log ---------------------------------------------------------------
+# --- JSON log ---
 
 
 def test_json_formatter_includes_service_request_id_and_extras() -> None:
@@ -56,7 +56,7 @@ def test_json_formatter_includes_service_request_id_and_extras() -> None:
     assert line["order_id"] == 42
 
 
-# --- correlation id ---------------------------------------------------------
+# --- correlation id ---
 
 
 def test_request_id_is_generated_when_missing() -> None:
@@ -80,7 +80,7 @@ def test_invalid_request_id_is_replaced() -> None:
     assert response.headers["x-request-id"] != "bad id!"
 
 
-# --- health -----------------------------------------------------------------
+# --- health ---
 
 
 def test_live() -> None:
@@ -116,11 +116,11 @@ def test_docs_are_served_under_prefix() -> None:
         assert client.get("/api/test/openapi.json").status_code == 200
 
 
-# --- consumer'ların yaşam döngüsü (Aşama 10) -------------------------------
+# --- consumer lifecycle ---
 
 
 class RecordingConsumer(BaseMessageConsumer):
-    """Kafka'ya bağlanmadan create_app'in onu ne zaman başlattığını kaydeder."""
+    """Records when create_app starts it, without connecting to Kafka."""
 
     def __init__(self, log: list[str]) -> None:
         super().__init__("recording", [])
@@ -144,7 +144,7 @@ async def test_db_less_consumer_starts_after_hooks_and_stops_before_them() -> No
         log.append("hook closed")
 
     app = create_app(
-        make_settings(KAFKA_BOOTSTRAP_SERVERS=KAFKA),  # DATABASE_URL yok
+        make_settings(KAFKA_BOOTSTRAP_SERVERS=KAFKA),  # no DATABASE_URL
         consumers=[RecordingConsumer(log)],
         on_startup=[open_store],
         on_shutdown=[close_store],

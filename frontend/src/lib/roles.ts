@@ -6,7 +6,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   courier: "Kurye",
 }
 
-/** Her rolün ana sayfası. "/" açılınca kullanıcı buraya yönlendirilir. */
+/** Home page of each role; "/" redirects here. */
 export const HOME_BY_ROLE: Record<Role, string> = {
   customer: "/restaurants",
   restaurant: "/kitchen",
@@ -15,6 +15,6 @@ export const HOME_BY_ROLE: Record<Role, string> = {
 
 export const homeFor = (role: Role) => HOME_BY_ROLE[role]
 
-/** Sayfa bu rol için mi? Değilse kullanıcı kendi ana sayfasına gönderilir. */
+/** Is the page meant for this role? Otherwise the user is sent to their own home page. */
 export const canVisit = (role: Role, allowed: readonly Role[]) =>
   allowed.includes(role)

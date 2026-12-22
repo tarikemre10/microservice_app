@@ -1,8 +1,8 @@
-"""Saga zaman aşımı bekçisi (Aşama 12).
+"""Saga timeout watcher.
 
-Birkaç saniyede bir `deadline_at`'i geçmiş RUNNING sagaları bulur ve `handle_timeout`'u
-çağırır. `FOR UPDATE SKIP LOCKED`: Order'ın birden fazla kopyası çalışırken her saga'yı tek
-kopya işler; o an cevabı işlenen (`handle_reply` kilitlediği) saga atlanır.
+Every few seconds it finds RUNNING sagas past `deadline_at` and calls `handle_timeout`.
+`FOR UPDATE SKIP LOCKED`: with several Order replicas each saga is handled by one replica, and
+a saga whose reply is being processed (locked by `handle_reply`) is skipped.
 """
 
 import asyncio
@@ -57,7 +57,7 @@ class SagaTimeoutWatcher:
             await asyncio.sleep(self.interval)
 
     async def check_once(self) -> int:
-        """Süresi geçmiş sagaları işler; işlenen saga sayısını döner."""
+        """Handles expired sagas; returns how many were handled."""
         async with self.db.session_factory() as session, session.begin():
             sagas = (
                 await session.scalars(
@@ -74,7 +74,7 @@ class SagaTimeoutWatcher:
             for saga in sagas:
                 definition = self.manager.definitions[saga.saga_type]
                 step = definition.steps[saga.step].name
-                # Kendi trace'i: gönderilen compensation/yeniden deneme komutları bunun altında.
+                # Own trace: the compensation/retry commands sent appear under it.
                 with tracer.start_as_current_span(
                     f"{saga.saga_type} timeout",
                     attributes={"saga.id": saga.id, "saga.step": step, "order.id": saga.order_id},

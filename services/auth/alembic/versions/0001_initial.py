@@ -1,4 +1,4 @@
-"""initial (boş) – tablolar Aşama 4'te eklenecek
+"""initial (empty)
 
 Revision ID: 0001
 Revises:

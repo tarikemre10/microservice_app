@@ -1,6 +1,6 @@
 /**
- * Sepet: saf reducer ve hesaplar. Sepet tek restorana aittir (sipariş tek restorana verilir);
- * başka restoranın ürünü eklenince sepet o restoranla yeniden başlar (onayı arayüz sorar).
+ * Cart: pure reducer and calculations. A cart belongs to one restaurant (an order goes to one
+ * restaurant); adding another restaurant's item restarts the cart (the UI asks first).
  */
 import { toCents } from "@/lib/money"
 
@@ -16,7 +16,7 @@ export type Cart = {
   restaurantName: string | null
   minimumOrderAmount: string
   lines: CartLine[]
-  // Sepet başına bir kez üretilir; sipariş verilip sepet boşalınca yenilenir.
+  // Generated once per cart; renewed after the order is placed and the cart is emptied.
   idempotencyKey: string
 }
 
@@ -93,7 +93,7 @@ export function cartReducer(
   }
 }
 
-/** Başka restoranın ürünü eklenirse mevcut sepet silinecek mi? */
+/** Would adding this item (from another restaurant) clear the current cart? */
 export const wouldReplace = (cart: Cart, restaurantId: string) =>
   cart.lines.length > 0 && cart.restaurantId !== restaurantId
 
@@ -106,6 +106,6 @@ export const totalCents = (cart: Cart) =>
 export const quantityOf = (cart: Cart, menuItemId: string) =>
   cart.lines.find((l) => l.menuItemId === menuItemId)?.quantity ?? 0
 
-/** Minimum tutara ne kadar kaldı (kuruş); 0 ise sipariş verilebilir. */
+/** How much is missing to reach the minimum order (in cents); 0 means the order can be placed. */
 export const missingForMinimum = (cart: Cart) =>
   Math.max(0, toCents(cart.minimumOrderAmount) - totalCents(cart))

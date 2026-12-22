@@ -1,4 +1,4 @@
-"""Order History: projeksiyon (gerçek MongoDB) ve müşteri API'si."""
+"""Order History: projection (real MongoDB) and customer API."""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -71,7 +71,7 @@ async def detail(client: AsyncClient, order_id: str = "o-1", headers=CUSTOMER) -
     return response.json()
 
 
-# --------------------------------------------------------------------------- projeksiyon
+# --- projection ---
 
 
 async def test_full_lifecycle(ctx) -> None:
@@ -109,7 +109,7 @@ async def test_duplicate_event_is_ignored(ctx) -> None:
     client, orders = ctx
     created = order_created()
     assert await consumer.handle(created)
-    assert not await consumer.handle(created)  # aynı message_id
+    assert not await consumer.handle(created)  # same message_id
     approved = event("OrderApproved", minute=1)
     assert await consumer.handle(approved)
     assert not await consumer.handle(approved)
@@ -119,7 +119,7 @@ async def test_duplicate_event_is_ignored(ctx) -> None:
 
 
 async def test_out_of_order_events_do_not_regress(ctx) -> None:
-    """CourierAssigned hazırlıktan önce, geç gelen eski bir event durumu geri almaz."""
+    """CourierAssigned before preparation; a late old event does not move the status back."""
     client, _ = ctx
     for envelope in [
         order_created(),
@@ -127,7 +127,7 @@ async def test_out_of_order_events_do_not_regress(ctx) -> None:
         event("TicketAccepted", minute=2, readyBy=None),
         event("CourierAssigned", minute=3, courierName="Ali"),
         event("TicketReadyForPickup", minute=5),
-        event("TicketPreparationStarted", minute=4),  # geç geldi
+        event("TicketPreparationStarted", minute=4),  # arrived late
     ]:
         await consumer.handle(envelope)
     body = await detail(client)
@@ -137,7 +137,7 @@ async def test_out_of_order_events_do_not_regress(ctx) -> None:
 async def test_event_before_order_created_builds_partial_document(ctx) -> None:
     client, orders = ctx
     await consumer.handle(event("TicketAccepted", minute=2, readyBy=None))
-    # consumerId henüz yok: müşterinin listesinde görünmez, detayı da 404.
+    # No consumerId yet: hidden from the customer's list and the details return 404.
     assert (await client.get(BASE, headers=CUSTOMER)).json() == []
     assert (await client.get(f"{BASE}/o-1", headers=CUSTOMER)).status_code == 404
     await consumer.handle(order_created())
@@ -161,7 +161,7 @@ async def test_rejected_and_cancelled(ctx) -> None:
     assert (await detail(client, "o-2"))["status"]["label"] == "İptal edildi"
 
 
-# --------------------------------------------------------------------------- API
+# --- API ---
 
 
 async def test_list_is_per_customer_newest_first_and_paginated(ctx) -> None:

@@ -1,14 +1,14 @@
-"""Order servisinin mesaj karşılayıcıları.
+"""Order message handlers.
 
-Restoran menüsü kopyası (replica): sipariş oluştururken Restaurant servisine senkron çağrı
-yapılmaz; menü `restaurant.events`'ten gelen event'lerle burada güncel tutulur.
+Restaurant menu copy: creating an order makes no synchronous call to Restaurant; the menu is
+kept up to date here from `restaurant.events`.
 
-- `RestaurantCreated`: restoranı ve ilk menüsünü yazar.
-- `MenuRevised`: menünün tamamını değiştirir (event tam menüyü taşır, bkz. K72).
+- `RestaurantCreated`: stores the restaurant and its first menu.
+- `MenuRevised`: replaces the whole menu (the event carries the full menu).
 
-İki handler da iş seviyesinde idempotenttir: aynı event tekrar işlense de sonuç aynıdır.
-Aynı restoranın event'leri aynı Kafka anahtarıyla (restaurantId) geldiği için sırası korunur.
-Saga cevapları (`order.saga-replies`) saga yöneticisine gider (saga/framework.py).
+Both handlers are idempotent at the business level. Events of one restaurant share the Kafka
+key (restaurantId), so their order is kept. Saga replies (`order.saga-replies`) go to the
+saga manager (saga/framework.py).
 """
 
 import logging
@@ -29,7 +29,8 @@ RESTAURANT_EVENTS_TOPIC = "restaurant.events"
 logger = logging.getLogger("order")
 consumer = MessageConsumer("order", [RESTAURANT_EVENTS_TOPIC, REPLY_TOPIC])
 
-# Sagaların beklediği her cevap türü (VerifyConsumerReply, CreateTicketReply, ...) tek dağıtıcıya.
+# Every reply type the sagas wait for (VerifyConsumerReply, CreateTicketReply, ...) goes to one
+# dispatcher.
 for _reply_type in sorted(saga_manager.reply_types):
     consumer.on(_reply_type)(saga_manager.handle_reply)
 
@@ -82,7 +83,8 @@ async def on_menu_revised(session: AsyncSession, event: Envelope) -> None:
         select(ReplicaRestaurant.id).where(ReplicaRestaurant.id == restaurant_id)
     )
     if exists is None:
-        # Aynı anahtarla sıralı geldiği için olmamalı; olursa menüsüz restoran açmak yerine atla.
+        # Should not happen with ordered events on one key; if it does, skip instead of creating a
+        # restaurant without a menu.
         logger.warning(
             "menu revised for unknown restaurant", extra={"restaurant_id": restaurant_id}
         )

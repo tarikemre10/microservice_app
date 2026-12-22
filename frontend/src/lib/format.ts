@@ -1,4 +1,4 @@
-/** Ekranlarda gösterilen Türkçe metinler ve durum biçimleri. */
+/** Turkish labels and status formats shown on screen. */
 
 const dateFormatter = new Intl.DateTimeFormat("tr-TR", {
   day: "2-digit",
@@ -17,7 +17,7 @@ export const formatDate = (iso: string | null | undefined) =>
 
 export const formatTime = (iso: string) => timeFormatter.format(new Date(iso))
 
-// Order History'deki durum kodları (services/order_history/.../status.py).
+// Status codes from Order History (services/order_history/.../status.py).
 export const FINAL_STATUSES = new Set(["DELIVERED", "REJECTED", "CANCELLED"])
 
 export const isFinalStatus = (code: string) => FINAL_STATUSES.has(code)
@@ -66,7 +66,7 @@ const clockFormatter = new Intl.DateTimeFormat("tr-TR", {
   minute: "2-digit",
 })
 
-/** Saat:dakika ("19:30"); hazır olma saati gibi dakika hassasiyetli alanlar için. */
+/** Hours:minutes ("19:30"), for minute-precision fields like the ready time. */
 export const formatClock = (iso: string | null | undefined) =>
   iso ? clockFormatter.format(new Date(iso)) : "–"
 
@@ -92,7 +92,7 @@ const badge = (map: Record<string, [string, StatusTone]>, code: string) => {
   return { code, label, tone }
 }
 
-/** Ticket durumu → rozet (etiket + renk tonu). */
+/** Ticket status -> badge (label + tone). */
 export const ticketBadge = (code: string) => badge(TICKET_STATES, code)
-/** Teslimat durumu → rozet (etiket + renk tonu). */
+/** Delivery status -> badge (label + tone). */
 export const deliveryBadge = (code: string) => badge(DELIVERY_STATES, code)

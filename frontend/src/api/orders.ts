@@ -30,8 +30,8 @@ export type OrderOut = {
 
 export const ordersApi = {
   /**
-   * `idempotencyKey` sepet başına bir kez üretilir: çift tıklama ya da ağ hatası sonrası
-   * yeniden deneme ikinci bir sipariş açmaz, sunucu ilk siparişi döner (K81).
+   * `idempotencyKey` is generated once per cart: a double click or a retry after a network error
+   * does not create a second order; the server returns the first one.
    */
   create: (body: OrderCreate, idempotencyKey: string) =>
     api<OrderOut>("/orders", {

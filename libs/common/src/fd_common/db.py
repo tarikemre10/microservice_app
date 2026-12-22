@@ -12,7 +12,7 @@ from sqlalchemy.orm import DeclarativeBase
 
 
 class Base(DeclarativeBase):
-    """Servis modellerinin temeli. Her servis ayrı süreç olduğundan metadata servise özeldir."""
+    """Base for service models. Each service is its own process, so the metadata is per service."""
 
 
 class Database:
@@ -29,7 +29,7 @@ class Database:
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
-    """FastAPI dependency: istek başına bir session."""
+    """FastAPI dependency: one session per request."""
     db: Database = request.app.state.db
     async with db.session_factory() as session:
         yield session

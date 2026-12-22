@@ -1,5 +1,3 @@
-"""Order History'nin HTTP şemaları ve okuma modeli dokümanı → cevap dönüşümü."""
-
 from datetime import datetime
 from typing import Any
 

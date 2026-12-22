@@ -16,7 +16,8 @@ export function TicketCard({ ticket }: { ticket: TicketOut }) {
   const { showErrorToast } = useCustomToast()
   const [readyTime, setReadyTime] = useState(() => defaultReadyTime(new Date()))
 
-  // 409 (ör. müşteri iptal ediyor: semantic lock) dahil her sonuçta liste tazelenir.
+  // Refresh the list on every outcome, including 409 (e.g. the customer is cancelling: semantic
+  // lock).
   const action = useMutation({
     mutationFn: (run: () => Promise<TicketOut>) => run(),
     onError: (err) => showErrorToast(err.message),

@@ -19,8 +19,8 @@ type CartState = { userId: string | null; cart: Cart }
 const CartContext = createContext<CartContextValue | null>(null)
 
 /**
- * Sepet tarayıcıda, kullanıcıya özel anahtarda tutulur (sayfa yenilense de kalır); sunucuya
- * yalnızca siparişte gider. Oturumdaki kullanıcı değişirse o kullanıcının sepeti yüklenir.
+ * The cart lives in the browser under a per-user key (survives reloads) and goes to the server
+ * only when ordering. When the signed-in user changes, that user's cart is loaded.
  */
 export function CartProvider({ children }: { children: ReactNode }) {
   const { data: user } = useQuery({
@@ -33,7 +33,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     cart: loadCart(userId, newKey),
   }))
 
-  // Kullanıcı değişti (ya da ilk açılışta yeni öğrenildi): onun sepetine geç.
+  // The user changed (or became known on first load): switch to their cart.
   let current = state
   if (state.userId !== userId) {
     current = { userId, cart: loadCart(userId, newKey) }

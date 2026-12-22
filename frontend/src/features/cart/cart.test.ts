@@ -31,7 +31,7 @@ describe("cart", () => {
     expect(cart.restaurantName).toBe("Kebap Evi")
     expect(quantityOf(cart, "m1")).toBe(2)
     expect(itemCount(cart)).toBe(3)
-    expect(totalCents(cart)).toBe(21100) // 2 × 90,50 + 30
+    expect(totalCents(cart)).toBe(21100) // 2 × 90.50 + 30
   })
 
   it("caps quantity", () => {
@@ -49,7 +49,7 @@ describe("cart", () => {
     cart = cartReducer(cart, { type: "remove", menuItemId: "m2" }, newKey)
     expect(cart.lines).toHaveLength(0)
     expect(cart.restaurantId).toBeNull()
-    expect(cart.idempotencyKey).not.toBe(key) // boşalan sepet yeni sipariş demek
+    expect(cart.idempotencyKey).not.toBe(key) // an emptied cart means a new order
   })
 
   it("starts over when an item from another restaurant is added", () => {

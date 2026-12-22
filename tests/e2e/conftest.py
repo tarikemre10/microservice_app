@@ -1,8 +1,8 @@
-"""Uçtan uca testler: çalışan compose yığınına gateway (Traefik) üzerinden gider.
+"""End-to-end tests against the running compose stack through the gateway (Traefik).
 
-Çalıştırma: `make up` sonra `make e2e-api` (ya da `uv run pytest tests/e2e`).
-Her koşu kendi kullanıcılarını ve restoranını oluşturur; yığındaki veriye dokunmaz. Tek istisna
-seed kuryeleri: teslimat testin kuryesine gitsin diye koşu boyunca molaya alınırlar (K145).
+Run: `make up`, then `make e2e-api` (or `uv run pytest tests/e2e`). Each run creates its own
+users and restaurant and does not touch existing data. The only exception are the seed
+couriers: they are put on a break for the run so the delivery goes to the test courier.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from support import (
     wait_for_gateway,
 )
 
-# --------------------------------------------------------------------------- fixture'lar
+# --- fixtures ---
 
 
 @pytest.fixture(scope="session")
@@ -44,7 +44,7 @@ def owner(suffix: str) -> User:
 
 @pytest.fixture(scope="session")
 def restaurant(owner: User, suffix: str) -> dict[str, Any]:
-    """Testin restoranı; Kitchen ve Order'daki kopyalar oluşana kadar beklenir (K80)."""
+    """The test restaurant; waits until its copies exist in Kitchen and Order."""
     body = {
         "name": f"E2E Lokanta {suffix}",
         "address": "Davutpaşa, Esenler",
@@ -58,7 +58,8 @@ def restaurant(owner: User, suffix: str) -> dict[str, Any]:
 
 def new_customer(name: str, suffix: str) -> User:
     user = register_and_login("customer", name, suffix)
-    # Müşteri profili Consumer'a event'le gelir; yoksa saga CONSUMER_NOT_FOUND ile reddeder.
+    # The customer profile reaches Consumer via an event; without it the saga rejects with
+    # CONSUMER_NOT_FOUND.
     eventually(
         lambda: user.api.get("/consumers/me").status_code == 200 or None,
         what="müşteri profili oluştu",
@@ -78,12 +79,12 @@ def other_customer(suffix: str) -> User:
 
 @pytest.fixture(scope="session")
 def courier(suffix: str) -> Iterator[User]:
-    """Testin kuryesi tek müsait kurye olur; seed kuryeleri koşu boyunca molaya alınır."""
+    """The test courier is the only available one; seed couriers are on a break for the run."""
     restored: list[tuple[Api, bool]] = []
     for email in SEED_COURIERS:
         response = Api().post("/auth/login", data={"username": email, "password": SEED_PASSWORD})
         if response.status_code != 200:
-            continue  # seed çalıştırılmamış (ör. CI)
+            continue  # seed not run (e.g. CI)
         api = Api(response.json()["access_token"])
         me = api.get("/delivery/couriers/me")
         if me.status_code == 200 and me.json()["available"]:
@@ -91,7 +92,7 @@ def courier(suffix: str) -> Iterator[User]:
             restored.append((api, True))
 
     user = register_and_login("courier", f"E2E Kurye {suffix}", suffix)
-    # Kurye profili Delivery'ye UserRegistered event'iyle gelir.
+    # The courier profile reaches Delivery via the UserRegistered event.
     eventually(
         lambda: user.api.get("/delivery/couriers/me").status_code == 200 or None,
         what="kurye profili oluştu",

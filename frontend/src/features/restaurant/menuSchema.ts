@@ -1,7 +1,7 @@
-/** Restoran oluşturma ve menü düzenleme formlarının doğrulaması (backend kurallarıyla aynı). */
+/** Validation for the restaurant and menu forms (same rules as the backend). */
 import { z } from "zod"
 
-// "90", "90.5", "90,50" kabul edilir; API'ye "90.50" gider.
+// Accepts "90", "90.5", "90,50"; the API gets "90.50".
 const money = (message: string) =>
   z
     .string()

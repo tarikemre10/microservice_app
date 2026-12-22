@@ -1,9 +1,9 @@
-"""Kitchen servisinin veritabanı modelleri: Ticket aggregate'i ve restoran sahipliği kopyası."""
+"""Kitchen models: the Ticket aggregate and the restaurant ownership copy."""
 
 from datetime import UTC, datetime
 
 from fd_common import Base
-from fd_common.messaging import OutboxMessage, ProcessedMessage  # metadata'ya kaydolsunlar
+from fd_common.messaging import OutboxMessage, ProcessedMessage  # registers the tables
 from sqlalchemy import DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -11,9 +11,9 @@ from kitchen_service.domain import TicketAction, TicketState, apply
 
 
 class Ticket(Base):
-    """Ticket aggregate'inin kökü; id = siparişin id'si (K84).
+    """Root of the Ticket aggregate; id = order id.
 
-    Durum yalnızca `apply_action` ile değişir.
+    State changes only through `apply_action`.
     """
 
     __tablename__ = "tickets"
@@ -40,13 +40,13 @@ class Ticket(Base):
         return TicketState(self.state)
 
     def apply_action(self, action: TicketAction) -> bool:
-        """Geçişi uygular; durum değiştiyse True (tekrar gelen eylemde False)."""
+        """Applies the transition; True if the state changed (False for a repeated action)."""
         new_state, changed = apply(self.ticket_state, action)
         self.state = new_state
         return changed
 
     def accept(self, ready_by: datetime) -> bool:
-        """Restoran siparişi kabul eder; hazır olma saati ve kabul anı ilk kabulde yazılır."""
+        """Accepts the order; ready time and accept time are set on the first accept only."""
         changed = self.apply_action(TicketAction.ACCEPT)
         if changed:
             self.ready_by = ready_by
@@ -69,7 +69,7 @@ class TicketLineItem(Base):
 
 
 class KitchenRestaurant(Base):
-    """Restoran sahipliği kopyası (RestaurantCreated): ticket'ı kimin yöneteceğini belirler."""
+    """Copy of restaurant ownership (RestaurantCreated): decides who manages a ticket."""
 
     __tablename__ = "kitchen_restaurants"
 

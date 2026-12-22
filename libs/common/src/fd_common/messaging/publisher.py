@@ -1,8 +1,8 @@
-"""Polling publisher (kitap s. 98): outbox'taki yayınlanmamış mesajları sırayla Kafka'ya taşır.
+"""Polling publisher: moves unpublished outbox messages to Kafka in order.
 
-Servisin birden fazla kopyası çalışabilir. Postgres advisory lock'u alan tek kopya yayınlar,
-o kopya düşerse bağlantısı kapanır, kilit serbest kalır ve diğeri devralır. Böylece aynı
-aggregate'in mesajları gönderim sırasını korur.
+Several replicas may run. Only the one holding the Postgres advisory lock publishes; if it
+dies its connection closes, the lock is released and another replica takes over. This keeps
+the send order of each aggregate's messages.
 """
 
 import asyncio
@@ -72,7 +72,7 @@ class OutboxPublisher:
                     sent = await self.publish_pending()
                     await self._maybe_cleanup()
                     if sent == self.batch_size:
-                        continue  # birikmiş mesaj var, beklemeden devam
+                        continue  # backlog left, continue without waiting
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -81,7 +81,9 @@ class OutboxPublisher:
             await asyncio.sleep(self.interval)
 
     async def _ensure_lock(self) -> bool:
-        """Lider değilsek kilidi almayı dener; lidersek bağlantının canlı olduğunu kontrol eder."""
+        """Tries to take the lock if we are not the leader; if we are, checks the connection is
+        alive.
+        """
         if self._lock_conn is not None:
             await self._lock_conn.execute(text("SELECT 1"))
             return True
@@ -105,12 +107,12 @@ class OutboxPublisher:
                 text("SELECT pg_advisory_unlock(:k)"), {"k": self.lock_key}
             )
             await self._lock_conn.close()
-        except Exception:  # noqa: BLE001 - bağlantı zaten kopmuş olabilir; kilit kendiliğinden düşer
+        except Exception:  # noqa: BLE001 - connection may be gone; the lock drops anyway
             logger.warning("could not release outbox lock cleanly")
         self._lock_conn = None
 
     async def publish_pending(self) -> int:
-        """Bir batch yayınlar ve gönderilen mesaj sayısını döner."""
+        """Publishes one batch and returns the number of messages sent."""
         async with self.db.session_factory() as session:
             rows = (
                 await session.scalars(
@@ -132,7 +134,7 @@ class OutboxPublisher:
                     sent_ids.append(row.id)
                     OUTBOX_PUBLISHED.labels(row.topic).inc()
             finally:
-                # Hata olsa bile gönderilenler işaretlenir; kalanlar sonraki turda denenir.
+                # Mark what was sent even on error; the rest is retried next round.
                 if sent_ids:
                     await session.execute(
                         update(OutboxMessage)

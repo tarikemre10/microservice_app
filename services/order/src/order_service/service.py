@@ -1,8 +1,8 @@
-"""Order servisinin iş akışları (createOrder, getOrder, cancelOrder).
+"""Order workflows (createOrder, getOrder, cancelOrder).
 
-HTTP bilmez: girdi olarak şemaları alır, ORM nesnesi döner, hatayı `ServiceError` alt sınıfı
-ya da domain hatası (`OrderValidationError`) olarak fırlatır; HTTP karşılığını api.py seçer.
-Transaction burada biter: sipariş, `OrderCreated` event'i ve saga'nın ilk komutu tek commit'te.
+Errors are raised as `ServiceError` subclasses or domain errors (`OrderValidationError`);
+api.py picks the HTTP status. The transaction ends here: the order, `OrderCreated` and the
+saga's first command are committed together.
 """
 
 import logging
@@ -43,10 +43,10 @@ async def _find_by_key(session: AsyncSession, consumer_id: str, key: str) -> Ord
 async def create_order(
     session: AsyncSession, consumer_id: str, data: OrderCreate, idempotency_key: str | None
 ) -> tuple[Order, bool]:
-    """Siparişi oluşturur ve Create Order Saga'yı başlatır. `(sipariş, yeni_mi)` döner.
+    """Creates the order and starts the Create Order Saga. Returns `(order, created)`.
 
-    Aynı müşteri aynı `Idempotency-Key` ile tekrar gelirse yeni sipariş açılmaz, ilk sipariş
-    döner (`yeni_mi` = False). Fiyatlar istemciden değil menü kopyasından alınır (`build_order`).
+    A repeated request from the same customer with the same `Idempotency-Key` returns the first
+    order (`created` = False). Prices come from the menu copy, not the client (`build_order`).
     """
     if idempotency_key:
         existing = await _find_by_key(session, consumer_id, idempotency_key)
@@ -56,7 +56,7 @@ async def create_order(
     restaurant = await session.get(ReplicaRestaurant, data.restaurant_id)
     if restaurant is None:
         raise NotFound("Restoran bulunamadı.")
-    draft = build_order(  # kural ihlalinde OrderValidationError
+    draft = build_order(  # OrderValidationError on a rule violation
         restaurant.to_domain(),
         [RequestedLine(li.menu_item_id, li.quantity) for li in data.line_items],
     )
@@ -83,13 +83,14 @@ async def create_order(
     )
     session.add(order)
     try:
-        await session.flush()  # unique ihlali (aynı anahtar) burada yakalanır
+        await session.flush()  # a unique violation (same key) is caught here
         events.order_created(session, order)
-        # Create Order Saga aynı transaction'da başlar: ilk komut (VerifyConsumer) outbox'a yazılır.
+        # The Create Order Saga starts in the same transaction: its first command (VerifyConsumer)
+        # goes to the outbox.
         await saga_manager.start(session, CREATE_ORDER, order)
         await session.commit()
     except IntegrityError:
-        # Aynı Idempotency-Key ile eşzamanlı iki istek: kazanan siparişi döndür.
+        # Two concurrent requests with the same Idempotency-Key: return the winner's order.
         await session.rollback()
         existing = (
             await _find_by_key(session, consumer_id, idempotency_key) if idempotency_key else None
@@ -106,7 +107,7 @@ async def _my_order(
     session: AsyncSession, consumer_id: str, order_id: str, lock: bool = False
 ) -> Order:
     order = await session.get(Order, order_id, with_for_update=lock)
-    # Başkasının siparişi için de NotFound: siparişin var olduğu belli edilmez.
+    # NotFound for someone else's order too, so its existence is not revealed.
     if order is None or order.consumer_id != consumer_id:
         raise NotFound("Sipariş bulunamadı.")
     return order
@@ -117,8 +118,8 @@ async def get_order(session: AsyncSession, consumer_id: str, order_id: str) -> O
 
 
 async def cancel_order(session: AsyncSession, consumer_id: str, order_id: str) -> Order:
-    """Cancel Order Saga'yı başlatır; sipariş hemen CANCEL_PENDING olur (sonuç asenkron)."""
-    order = await _my_order(session, consumer_id, order_id, lock=True)  # eşzamanlı iki iptal
+    """Starts the Cancel Order Saga; the order becomes CANCEL_PENDING immediately (async result)."""
+    order = await _my_order(session, consumer_id, order_id, lock=True)  # concurrent cancels
     try:
         await saga_manager.start(session, CANCEL_ORDER, order)
     except UnsupportedStateTransition as exc:

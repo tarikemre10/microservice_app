@@ -1,7 +1,6 @@
-"""Auth servisinin iş akışları: kayıt, giriş, profil ve token doğrulama (ForwardAuth).
+"""Auth workflows: register, login, profile and token verification (ForwardAuth).
 
-HTTP bilmez. Parola hash'i ve JWT security.py'dedir; burada akışlar kurulur. Kayıt
-`UserRegistered` event'ini aynı transaction'da outbox'a yazar.
+Password hashing and JWT live in security.py.
 """
 
 import logging
@@ -43,19 +42,19 @@ class Conflict(ServiceError):
 
 
 class InvalidCredentials(ServiceError):
-    """E-posta ya da parola hatalı."""
+    """Wrong email or password."""
 
 
 class MalformedAuthorization(ServiceError):
-    """Authorization header'ı `Bearer <token>` biçiminde değil."""
+    """The Authorization header is not `Bearer <token>`."""
 
 
 class InvalidToken(ServiceError):
-    """Token'ın imzası geçersiz ya da süresi dolmuş."""
+    """The token signature is invalid or it has expired."""
 
 
 async def register(session: AsyncSession, data: RegisterRequest) -> User:
-    """Kullanıcı oluşturur ve aynı transaction'da `UserRegistered` event'ini outbox'a yazar."""
+    """Creates the user and writes `UserRegistered` to the outbox in the same transaction."""
     email = data.email.lower()
     if await session.scalar(select(User.id).where(User.email == email)):
         raise Conflict("Bu e-posta zaten kayıtlı.")
@@ -68,9 +67,9 @@ async def register(session: AsyncSession, data: RegisterRequest) -> User:
     )
     session.add(user)
     try:
-        # Aynı e-postayla eşzamanlı iki kayıt: üstteki kontrolü ikisi de geçer, unique kısıtı
-        # INSERT'te (flush) ya da commit'te yakalar. İkisi de try içinde olmalı.
-        await session.flush()  # id'yi üret
+        # Two concurrent registrations with the same email both pass the check above; the unique
+        # constraint fails on INSERT (flush) or on commit, so both must be inside the try.
+        await session.flush()
         publish_event(
             session,
             AUTH_EVENTS_TOPIC,
@@ -87,9 +86,8 @@ async def register(session: AsyncSession, data: RegisterRequest) -> User:
 
 
 async def login(session: AsyncSession, email: str, password: str) -> str:
-    """Bilgiler doğruysa access token döner."""
+    """Returns an access token if the credentials are correct."""
     user = await session.scalar(select(User).where(User.email == email.lower()))
-    # Kullanıcı yoksa da hash doğrulaması yap: yanıt süresi e-postanın varlığını ele vermesin.
     valid = verify_password(password, user.password_hash if user else DUMMY_HASH)
     if user is None or not valid:
         raise InvalidCredentials("E-posta veya parola hatalı.")
@@ -106,9 +104,9 @@ async def get_user(session: AsyncSession, user_id: str) -> User:
 
 
 def verify_authorization(authorization: str | None) -> CurrentUser | None:
-    """Gateway doğrulaması. DB'ye gitmez; her istekte çağrıldığı için hızlı olmalı.
+    """Gateway verification. Does not touch the DB; it runs on every request so it must be fast.
 
-    Header yoksa None (anonim istek), geçerli token'da kullanıcı; aksi halde hata.
+    None without a header (anonymous), the user for a valid token, otherwise an error.
     """
     if not authorization:
         return None

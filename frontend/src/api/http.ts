@@ -1,8 +1,7 @@
 /**
- * Gateway'e (Traefik) giden tüm isteklerin ortak sarmalayıcısı.
- *
- * Arayüz ve API aynı adresten sunulur (`/` → frontend, `/api` → servisler), bu yüzden
- * göreli yol yeterli ve CORS gerekmez. Token localStorage'da tutulur.
+ * Shared wrapper for all requests to the gateway (Traefik).
+ * The UI and the API are served from the same origin (`/` -> frontend, `/api` -> services), so
+ * relative paths work and no CORS is needed. The token is kept in localStorage.
  */
 
 export const TOKEN_KEY = "access_token"
@@ -22,7 +21,7 @@ export const setToken = (token: string) =>
   localStorage.setItem(TOKEN_KEY, token)
 export const clearToken = () => localStorage.removeItem(TOKEN_KEY)
 
-// 401 gelince ne yapılacağı (main.tsx login sayfasına yönlendirir); testlerde değiştirilebilir.
+// What to do on 401 (main.tsx redirects to login); replaceable in tests.
 let onUnauthorized: () => void = () => {}
 export const setUnauthorizedHandler = (handler: () => void) => {
   onUnauthorized = handler
@@ -33,11 +32,11 @@ type RequestOptions = {
   body?: unknown
   form?: Record<string, string>
   headers?: Record<string, string>
-  // Giriş isteği token taşımaz: süresi dolmuş bir token gateway'de 401 aldırırdı (S11).
+  // Login sends no token: an expired token would get a 401 from the gateway.
   anonymous?: boolean
 }
 
-/** FastAPI hata gövdesini okunur bir mesaja çevirir (`detail` metin ya da doğrulama listesi). */
+/** Turns a FastAPI error body into a readable message (`detail` is text or a validation list). */
 export function errorMessage(status: number, body: unknown): string {
   if (status === 429)
     return "Çok fazla istek gönderildi, lütfen biraz bekleyin."
@@ -50,7 +49,7 @@ export function errorMessage(status: number, body: unknown): string {
       ? `${String(field)}: ${first.msg}`
       : (first.msg ?? "Geçersiz istek.")
   }
-  // Gövde JSON değilse cevap servisten değil gateway'den gelmiştir: servis kapalı/yeniden başlıyor.
+  // A non-JSON body comes from the gateway, not the service: the service is down or restarting.
   if (body === null && [404, 502, 503, 504].includes(status))
     return "Servise şu an ulaşılamıyor, lütfen biraz sonra tekrar deneyin."
   if (status >= 500) return "Sunucuda bir hata oluştu, lütfen tekrar deneyin."

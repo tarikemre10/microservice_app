@@ -1,7 +1,7 @@
-"""Aşama 11: dağıtık izleme (OpenTelemetry) ve Prometheus metrikleri.
+"""Distributed tracing (OpenTelemetry) and Prometheus metrics.
 
-Span'ler bellekteki bir exporter'a yazılır; ağ ve Jaeger gerekmez. OpenTelemetry'de global
-sağlayıcı süreç başına bir kez ayarlanabildiği için tek sefer kurulup her testte temizlenir.
+Spans go to an in-memory exporter; no network or Jaeger needed. OpenTelemetry's global provider
+can be set only once per process, so it is set up once and cleared in every test.
 """
 
 import json
@@ -29,7 +29,7 @@ _PROVIDER = build_provider("test", SimpleSpanProcessor(EXPORTER))
 
 @pytest.fixture(autouse=True)
 def spans() -> Iterator[InMemorySpanExporter]:
-    # set_tracer_provider ikinci kez çağrılırsa yok sayılır; tek sefer kurulur.
+    # A second set_tracer_provider call is ignored, so set it up once.
     if trace.get_tracer_provider() is not _PROVIDER:
         trace.set_tracer_provider(_PROVIDER)
     EXPORTER.clear()
@@ -51,7 +51,7 @@ def sample(name: str, **labels: str) -> float:
     return REGISTRY.get_sample_value(name, labels) or 0.0
 
 
-# --- HTTP -------------------------------------------------------------------
+# --- HTTP ---
 
 
 def test_http_request_creates_server_span_but_health_and_metrics_do_not(spans) -> None:
@@ -77,7 +77,7 @@ def test_incoming_traceparent_becomes_parent(spans) -> None:
     assert format(span.parent.span_id, "016x") == "00f067aa0ba902b7"
 
 
-# --- Kafka üzerinden yayılım ------------------------------------------------
+# --- propagation over Kafka ---
 
 
 def test_outbox_row_carries_traceparent_of_the_current_trace(spans) -> None:
@@ -104,7 +104,7 @@ def test_message_published_outside_a_request_starts_its_own_trace(spans) -> None
 
 
 class InlineConsumer(BaseMessageConsumer):
-    """Veritabanı olmadan handler'ı doğrudan çalıştırır."""
+    """Runs the handler directly without a database."""
 
     def __init__(self) -> None:
         super().__init__("inline", [], retry_backoff=0)
@@ -130,7 +130,7 @@ async def test_consumer_span_continues_the_publishers_trace(spans) -> None:
 
     @consumer.on("OrderCreated")
     async def on_created(_session, envelope) -> None:
-        # Handler'ın gönderdiği mesaj da aynı trace'e bağlanır (saga zinciri).
+        # The message sent by the handler joins the same trace (saga chain).
         publish_event(downstream, "kitchen.events", "TicketCreated", {}, key="o1")
 
     assert await consumer.handle(event(), headers, topic="order.events")
@@ -167,7 +167,7 @@ async def test_failed_message_marks_span_as_error_and_counts_failure(spans) -> N
     assert not await consumer.handle(event("Boom"))
     (span,) = spans.get_finished_spans()
     assert span.status.status_code is StatusCode.ERROR
-    assert len(span.events) == consumer.max_attempts  # her denemenin hatası kayıtlı
+    assert len(span.events) == consumer.max_attempts  # every attempt's error is recorded
     after = sample("messages_processed_total", consumer="inline", type="Boom", result="failed")
     assert after == before + 1
 
@@ -186,7 +186,7 @@ async def test_handled_message_is_counted() -> None:
     )
 
 
-# --- örnekleme ----------------------------------------------------------------
+# --- sampling ---
 
 
 def test_orphan_client_spans_are_dropped_but_kept_inside_a_trace(spans) -> None:
@@ -204,12 +204,12 @@ def test_orphan_client_spans_are_dropped_but_kept_inside_a_trace(spans) -> None:
 
 
 def test_setup_tracing_without_endpoint_installs_no_exporter() -> None:
-    assert tracing._provider is None  # testlerde OTEL_EXPORTER_OTLP_ENDPOINT yok
+    assert tracing._provider is None  # no OTEL_EXPORTER_OTLP_ENDPOINT in tests
     make_app()
     assert tracing._provider is None
 
 
-# --- log ------------------------------------------------------------------------
+# --- log ---
 
 
 def log_line() -> dict:
@@ -225,7 +225,7 @@ def test_log_line_has_trace_id_only_inside_a_span() -> None:
     assert line["span_id"] == format(span.get_span_context().span_id, "016x")
 
 
-# --- Prometheus -----------------------------------------------------------------
+# --- Prometheus ---
 
 
 def test_metrics_endpoint_counts_requests_by_route_template() -> None:

@@ -1,4 +1,4 @@
-"""orders, order_line_items ve restoran menüsü kopyası tabloları
+"""orders, order_line_items and restaurant menu copy tables
 
 Revision ID: 0002
 Revises: 0001

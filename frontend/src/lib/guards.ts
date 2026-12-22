@@ -5,7 +5,7 @@ import type { Role } from "@/api/auth"
 import { currentUserQuery } from "@/hooks/useAuth"
 import { canVisit, homeFor } from "./roles"
 
-/** Rota korumaları (`beforeLoad`): kullanıcı rolü sayfaya uymuyorsa kendi ana sayfasına. */
+/** Route guards (`beforeLoad`): users with the wrong role go to their own home page. */
 export async function requireRole(
   queryClient: QueryClient,
   roles: readonly Role[],

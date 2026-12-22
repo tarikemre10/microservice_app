@@ -25,7 +25,7 @@ function Orders() {
   const { data, isPending, error } = useQuery({
     queryKey: ["order-history"],
     queryFn: () => orderHistoryApi.list(50),
-    // Süren sipariş varsa liste kendini yeniler; hepsi bittiyse durur.
+    // Keep polling while an order is in progress; stop when all are finished.
     refetchInterval: (query) =>
       query.state.data?.some((o) => !isFinalStatus(o.status.code))
         ? POLL_MS

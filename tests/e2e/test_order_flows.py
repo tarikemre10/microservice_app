@@ -1,4 +1,4 @@
-"""Sipariş akışları gerçek yığın üzerinde: saga'lar, compensation, semantic lock, CQRS, yetki."""
+"""Order flows on the real stack: sagas, compensation, semantic lock, CQRS, authorization."""
 
 from __future__ import annotations
 
@@ -47,8 +47,9 @@ def test_happy_path_order_is_delivered(customer, owner, courier, restaurant):
 
     accepted = accept(owner, order_id)
     assert accepted["state"] == "ACCEPTED"
-    # Teslimat restoran kabul edince planlanır ve en uzun süredir boşta olan müsait kuryeye atanır.
-    # Seed kuryeleri molada; yığında elle müsait yapılmış başka kurye varsa teslimat ona gider.
+    # The delivery is created when the restaurant accepts and goes to the available courier idle the
+    # longest. Seed couriers are on a break; if another courier was made available manually, it gets
+    # the delivery.
     assigned = eventually(
         lambda: (
             (c := customer.api.ok("GET", f"/order-history/{order_id}")["courier"])
@@ -65,7 +66,7 @@ def test_happy_path_order_is_delivered(customer, owner, courier, restaurant):
     assert delivery["order_id"] == order_id
     assert delivery["restaurant_name"] == restaurant["name"]
 
-    # Restoran hazır demeden kurye alamaz.
+    # The courier cannot pick up before the restaurant marks it ready.
     early = courier.api.post(f"/delivery/deliveries/{order_id}/pickup")
     assert early.status_code == 409, early.text
 
@@ -102,7 +103,7 @@ def test_declined_card_is_compensated(customer, owner, restaurant):
     assert payment["state"] == "DECLINED"
     doc = history(customer, order_id, "REJECTED")
     assert doc["rejection_reason"] == "CARD_DECLINED"
-    # Compensation: ticket CREATE_REJECTED, restoran hiç görmez.
+    # Compensation: ticket CREATE_REJECTED, never shown to the restaurant.
     assert ticket(owner, order_id) is None
     assert ticket(owner, order_id, "CANCELLED", "PICKED_UP") is None
 
@@ -117,7 +118,7 @@ def test_cancel_before_acceptance(customer, owner, restaurant):
     order_state(customer, order_id, "CANCELLED")
     assert customer.api.ok("GET", f"/accounting/payments/{order_id}")["state"] == "REVERSED"
     assert eventually(lambda: ticket(owner, order_id, "CANCELLED"), what="ticket iptal")
-    assert ticket(owner, order_id) is None  # aktif listeden kalktı
+    assert ticket(owner, order_id) is None  # removed from the active list
     history(customer, order_id, "CANCELLED")
 
     again = customer.api.post(f"/orders/{order_id}/cancel")
@@ -144,7 +145,7 @@ def test_late_cancel_is_rejected(customer, owner, courier, restaurant):
 
 
 def test_cancel_racing_acceptance_ends_consistent(customer, owner, courier, restaurant):
-    """Semantic lock: iptal sürerken kabul edilemez; hangisi önce gelirse diğeri reddedilir."""
+    """Semantic lock: cannot accept while cancelling; whichever comes first wins."""
     order_id = place_order(customer, restaurant, {"Ayran": 3}).json()["id"]
     order_state(customer, order_id, "APPROVED")
     eventually(lambda: ticket(owner, order_id, "AWAITING_ACCEPTANCE"), what="ticket görünür")
@@ -155,7 +156,8 @@ def test_cancel_racing_acceptance_ends_consistent(customer, owner, courier, rest
     )
     final = order_state(customer, order_id, "CANCELLED", "APPROVED")
     if accept_response.status_code == 200:
-        # Kabul iptalden önce işlendi: iptal reddedilir, sipariş sürer.
+        # The accept was processed before the cancel: the cancel is rejected and the order
+        # continues.
         final = eventually(
             lambda: (
                 (o := customer.api.ok("GET", f"/orders/{order_id}"))["cancel_rejection_reason"]
@@ -166,7 +168,8 @@ def test_cancel_racing_acceptance_ends_consistent(customer, owner, courier, rest
         assert final["state"] == "APPROVED"
         finish_delivery(owner, courier, order_id)
     else:
-        # Ticket CANCEL_PENDING (kilitli) ya da zaten CANCELLED: kabul 409, iptal tamamlanır.
+        # Ticket CANCEL_PENDING (locked) or already CANCELLED: accept gets 409, the cancel
+        # completes.
         assert accept_response.status_code == 409, accept_response.text
         assert order_state(customer, order_id, "CANCELLED")["state"] == "CANCELLED"
 
@@ -204,7 +207,7 @@ def test_menu_revision_reaches_order_service(customer, owner, restaurant):
             total = response.json()["total"]
             return total if total == "55.00" else None
 
-        # Eski fiyatla açılan ara siparişler olabilir (kopya birkaç yüz ms geriden gelir).
+        # There may be intermediate orders with the old price (the copy lags by a few hundred ms).
         assert eventually(priced, timeout=15, what="yeni fiyat Order'da") == "55.00"
     finally:
         original = [
@@ -224,7 +227,7 @@ def test_authorization(customer, other_customer, owner, restaurant):
     assert other_customer.api.get(f"/orders/{order_id}").status_code == 404
     assert other_customer.api.post(f"/orders/{order_id}/cancel").status_code == 404
 
-    # İstemcinin gönderdiği kimlik header'ları gateway'de silinir (K59).
+    # Identity headers sent by the client are stripped at the gateway.
     spoofed = anon.get("/kitchen/tickets", headers={"X-User-Id": "x", "X-User-Role": "restaurant"})
     assert spoofed.status_code == 401
     forged = customer.api.get("/kitchen/tickets", headers={"X-User-Role": "restaurant"})

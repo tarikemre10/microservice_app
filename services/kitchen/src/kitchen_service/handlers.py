@@ -1,11 +1,12 @@
-"""Kitchen servisinin mesaj karşılayıcıları.
+"""Kitchen message handlers.
 
-- `RestaurantCreated` (restaurant.events): restoran sahipliği kopyası.
-- Saga komutları (kitchen.commands): `CreateTicket`, `ApproveTicket`, `RejectTicket`,
-  `BeginCancelTicket`, `ConfirmCancelTicket`. Her komuta `order.saga-replies`'a cevap gider.
-- `DeliveryPickedUp` (delivery.events): ticket PICKED_UP olur.
+- `RestaurantCreated` (restaurant.events): copy of restaurant ownership.
+- Saga commands (kitchen.commands): `CreateTicket`, `ApproveTicket`, `RejectTicket`,
+  `BeginCancelTicket`, `ConfirmCancelTicket`. Each gets a reply on `order.saga-replies`.
+- `DeliveryPickedUp` (delivery.events): the ticket becomes PICKED_UP.
 
-Komutlar iş seviyesinde de idempotenttir: ticket zaten hedef durumdaysa SUCCESS döner (K86).
+Commands are idempotent at the business level too: if the ticket is already in the target
+state SUCCESS is returned.
 """
 
 import logging
@@ -26,7 +27,7 @@ RESTAURANT_EVENTS_TOPIC = "restaurant.events"
 DELIVERY_EVENTS_TOPIC = "delivery.events"
 COMMANDS_TOPIC = "kitchen.commands"
 
-# FAILURE nedenleri
+# FAILURE reasons
 RESTAURANT_NOT_FOUND = "RESTAURANT_NOT_FOUND"
 TICKET_NOT_FOUND = "TICKET_NOT_FOUND"
 TICKET_ALREADY_ACCEPTED = "TICKET_ALREADY_ACCEPTED"
@@ -49,15 +50,15 @@ async def on_restaurant_created(session: AsyncSession, event: Envelope) -> None:
     logger.info("restaurant ownership stored", extra={"restaurant_id": payload["restaurantId"]})
 
 
-# --------------------------------------------------------------------------- saga komutları
+# --- saga commands ---
 
 
 @consumer.on("CreateTicket")
 async def on_create_ticket(session: AsyncSession, command: Envelope) -> None:
-    """Create Order Saga adım 3 (compensatable). Ticket CREATE_PENDING açılır."""
+    """Create Order Saga step 3 (compensatable). Opens the ticket as CREATE_PENDING."""
     payload = command.payload
     order_id = payload["orderId"]
-    if await session.get(Ticket, order_id) is None:  # tekrar gelen komut yeni ticket açmaz
+    if await session.get(Ticket, order_id) is None:  # a repeated command does not open a new ticket
         if await session.get(KitchenRestaurant, payload["restaurantId"]) is None:
             logger.warning("create ticket: unknown restaurant", extra={"order_id": order_id})
             reply(session, command, Outcome.FAILURE, {"reason": RESTAURANT_NOT_FOUND})
@@ -83,14 +84,14 @@ async def on_create_ticket(session: AsyncSession, command: Envelope) -> None:
 
 
 async def _transition(session: AsyncSession, command: Envelope, action: TicketAction) -> None:
-    """Ticket'ı kilitleyip geçişi uygular ve sonucu saga'ya bildirir."""
+    """Locks the ticket, applies the transition and reports the result to the saga."""
     order_id = command.payload["orderId"]
-    # Satır kilidi: restoranın aynı anda yaptığı "kabul" ile yarışırsa biri bekler (K87).
+    # Row lock: if the restaurant accepts at the same time, one of them waits.
     ticket = await session.get(Ticket, order_id, with_for_update=True)
     if ticket is None and action is TicketAction.REJECT:
-        # Compensation idempotent olmalı: ticket hiç açılmadıysa (CreateTicket zaman aşımına
-        # uğradı, FAILURE döndü ya da dead letter'a düştü) geri alınacak bir şey yoktur.
-        # FAILURE dönülseydi saga FAILED olur, sipariş APPROVAL_PENDING'de takılı kalırdı.
+        # Compensation must be idempotent: if the ticket was never created (CreateTicket timed out,
+        # returned FAILURE or went to the DLQ) there is nothing to undo. Returning FAILURE would
+        # make the saga FAILED and leave the order stuck in APPROVAL_PENDING.
         logger.info("reject ticket: no ticket, nothing to compensate", extra={"order_id": order_id})
         reply(session, command, Outcome.SUCCESS, {"ticketId": order_id})
         return
@@ -123,13 +124,13 @@ def _register(command_type: str, action: TicketAction) -> None:
     consumer.on(command_type)(handler)
 
 
-_register("ApproveTicket", TicketAction.APPROVE)  # Create Order Saga adım 5 (retriable)
-_register("RejectTicket", TicketAction.REJECT)  # adım 3'ün compensation'ı
+_register("ApproveTicket", TicketAction.APPROVE)  # Create Order Saga step 5 (retriable)
+_register("RejectTicket", TicketAction.REJECT)  # compensation of step 3
 _register("BeginCancelTicket", TicketAction.BEGIN_CANCEL)  # Cancel Order Saga pivot
-_register("ConfirmCancelTicket", TicketAction.CONFIRM_CANCEL)  # Cancel Order Saga adım 4
+_register("ConfirmCancelTicket", TicketAction.CONFIRM_CANCEL)  # Cancel Order Saga step 4
 
 
-# --------------------------------------------------------------------------- teslimat
+# --- delivery ---
 
 
 @consumer.on("DeliveryPickedUp")
@@ -142,7 +143,7 @@ async def on_delivery_picked_up(session: AsyncSession, event: Envelope) -> None:
     try:
         ticket.apply_action(TicketAction.PICK_UP)
     except UnsupportedStateTransition:
-        # Delivery, ticket hazır olmadan teslim almaya izin vermez; olursa veri bozulmasın.
+        # Delivery does not allow pickup before the ticket is ready; guard against bad data anyway.
         logger.warning(
             "picked up: ticket not ready", extra={"order_id": order_id, "state": ticket.state}
         )

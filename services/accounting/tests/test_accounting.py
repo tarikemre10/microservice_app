@@ -1,4 +1,4 @@
-"""Accounting servisi: yetkilendirme simülasyonu, komutlar ve API (gerçek Postgres)."""
+"""Accounting: authorization simulation, commands and API (real Postgres)."""
 
 from collections.abc import AsyncIterator
 from typing import Any
@@ -94,7 +94,7 @@ async def test_declined_card(ctx) -> None:
 async def test_repeated_authorize_returns_stored_result(ctx, card, outcome) -> None:
     _, db = ctx
     await consumer.handle(authorize_card(card))
-    # Aynı sipariş için tekrar gelen komut yeniden karar vermez (kart farklı olsa bile).
+    # A repeated command for the same order does not decide again (even with another card).
     await consumer.handle(authorize_card("1111" if card == "0002" else "0002"))
     assert [r.outcome for r in await replies(db)] == [outcome, outcome]
 
@@ -104,8 +104,8 @@ async def test_reverse_authorization(ctx) -> None:
     _, db = ctx
     await consumer.handle(authorize_card("1111"))
     await consumer.handle(command("ReverseAuthorization"))
-    await consumer.handle(command("ReverseAuthorization"))  # tekrar → yine SUCCESS
-    await consumer.handle(command("ReverseAuthorization", "o-unknown"))  # kayıt yok → SUCCESS
+    await consumer.handle(command("ReverseAuthorization"))  # repeat -> still SUCCESS
+    await consumer.handle(command("ReverseAuthorization", "o-unknown"))  # no record -> SUCCESS
     assert [r.outcome for r in await replies(db)] == [Outcome.SUCCESS] * 4
     stored = await payment(db)
     assert stored is not None and stored.state == "REVERSED"

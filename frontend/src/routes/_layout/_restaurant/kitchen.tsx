@@ -75,7 +75,7 @@ function Kitchen() {
   )
 }
 
-/** Yeni gelen (kabul bekleyen) ticket için bildirim; ilk yüklemede bildirim yok. */
+/** Notifies about a new ticket awaiting acceptance; no notification on first load. */
 function useNewTicketToast(tickets: TicketOut[] | undefined) {
   const seen = useRef<Set<string> | null>(null)
   useEffect(() => {

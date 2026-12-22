@@ -1,4 +1,4 @@
-"""Consumer servisinin HTTP uçları. Yalnızca HTTP katmanıdır; iş akışı service.py'dedir."""
+"""HTTP endpoints of Consumer."""
 
 from typing import Annotated
 

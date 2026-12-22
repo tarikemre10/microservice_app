@@ -1,8 +1,4 @@
-"""Order servisinin HTTP uçları: sipariş oluşturma, sorgulama ve iptal (müşteri).
-
-Yalnızca HTTP katmanıdır: isteği doğrular (schemas), iş akışını service.py'ye bırakır ve
-servis hatalarını HTTP status'una çevirir.
-"""
+"""HTTP endpoints of Order: create, get and cancel orders (customer)."""
 
 from typing import Annotated, NoReturn
 
@@ -43,10 +39,10 @@ async def create_order(
     response: Response,
     idempotency_key: IdempotencyKey = None,
 ) -> OrderOut:
-    """Siparişi oluşturur (createOrder).
+    """Creates the order (createOrder).
 
-    `Idempotency-Key` gönderilirse aynı müşterinin aynı anahtarla tekrar gelen isteği yeni
-    sipariş açmaz; ilk sipariş 200 ile döner (ağ hatası sonrası yeniden deneme güvenlidir).
+    With an `Idempotency-Key`, a repeated request from the same customer with the same key does
+    not create a new order; the first one is returned with 200 (safe retry after network errors).
     """
     try:
         order, created = await service.create_order(session, user.id, body, idempotency_key)
@@ -67,10 +63,10 @@ async def get_order(order_id: str, user: CustomerDep, session: SessionDep) -> Or
 
 @router.post("/{order_id}/cancel", status_code=status.HTTP_202_ACCEPTED)
 async def cancel_order(order_id: str, user: CustomerDep, session: SessionDep) -> OrderOut:
-    """cancelOrder: Cancel Order Saga'yı başlatır; sipariş hemen CANCEL_PENDING olur.
+    """cancelOrder: starts the Cancel Order Saga; the order becomes CANCEL_PENDING immediately.
 
-    Sonuç asenkrondur (202): saga bitince sipariş CANCELLED olur ya da restoran siparişi
-    kabul etmişse APPROVED'a döner ve `cancel_rejection_reason` dolar.
+    The result is asynchronous (202): when the saga ends the order is CANCELLED, or back to
+    APPROVED with `cancel_rejection_reason` set if the restaurant had already accepted it.
     """
     try:
         return OrderOut.from_model(await service.cancel_order(session, user.id, order_id))

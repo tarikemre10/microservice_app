@@ -1,5 +1,3 @@
-"""Auth servisinin HTTP şemaları (istek/cevap modelleri) ve ORM → cevap dönüşümü."""
-
 from typing import Annotated
 
 from fd_common.security import Role
@@ -7,7 +5,7 @@ from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
 from auth_service.models import User
 
-# Baştaki/sondaki boşluklar kırpılır; yalnızca boşluktan oluşan ad 422 alır.
+# Leading/trailing whitespace is stripped; a whitespace-only name gets 422.
 FullName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 
 

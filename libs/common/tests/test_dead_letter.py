@@ -1,4 +1,4 @@
-"""Aşama 12: geçici hata ↔ kalıcı hata ayrımı ve dead letter topic (Kafka'sız, sahte producer)."""
+"""Transient vs permanent errors and the dead letter topic (no Kafka, fake producer)."""
 
 from dataclasses import dataclass, field
 
@@ -50,7 +50,7 @@ def count(result: str, type_: str) -> float:
     return REGISTRY.get_sample_value("messages_processed_total", labels) or 0.0
 
 
-# --- geçici hata ----------------------------------------------------------------
+# --- transient error ---
 
 
 async def test_transient_errors_are_retried_until_the_dependency_is_back() -> None:
@@ -61,14 +61,14 @@ async def test_transient_errors_are_retried_until_the_dependency_is_back() -> No
     async def handler(_session, _envelope) -> None:
         nonlocal calls
         calls += 1
-        if calls <= 5:  # deneme hakkından (3) fazla: geçici hatalar sayılmaz
+        if calls <= 5:  # more than max attempts (3): transient errors are not counted
             raise ConnectionRefusedError("db kapalı")
 
     producer = FakeProducer()
     consumer.attach_producer(producer)
     assert await consumer.handle(event())
     assert calls == 6
-    assert producer.calls == []  # DLQ'ya gitmedi
+    assert producer.calls == []  # not sent to the DLQ
 
 
 def test_postgres_consumer_classifies_connection_errors_as_transient() -> None:
@@ -79,7 +79,7 @@ def test_postgres_consumer_classifies_connection_errors_as_transient() -> None:
     assert not consumer.is_transient(KeyError("orderId"))
 
 
-# --- kalıcı hata → DLQ ------------------------------------------------------------
+# --- permanent error -> DLQ ---
 
 
 async def test_permanent_error_goes_to_dead_letter_topic_after_max_attempts() -> None:
@@ -104,10 +104,10 @@ async def test_permanent_error_goes_to_dead_letter_topic_after_max_attempts() ->
     assert calls == consumer.max_attempts
     (sent,) = producer.calls
     assert sent["topic"] == DEAD_LETTER_TOPIC
-    assert sent["value"] == record.value  # orijinal baytlar
+    assert sent["value"] == record.value  # original bytes
     assert sent["key"] == b"saga-1"
     headers = headers_from_kafka(sent["headers"])
-    assert headers["traceparent"] == "00-x"  # orijinal header'lar korunur
+    assert headers["traceparent"] == "00-x"  # original headers are kept
     assert headers["dlq.consumer"] == "inline-dlq"
     assert headers["dlq.topic"] == "kitchen.commands"
     assert headers["dlq.partition"] == "2" and headers["dlq.offset"] == "41"
@@ -136,12 +136,13 @@ async def test_dead_letter_publish_is_retried_until_kafka_accepts_it() -> None:
 
     producer = FakeProducer(fail_times=2)
     consumer.attach_producer(producer)
-    # handle ancak mesaj DLQ'ya yazılınca döner; offset commit'i bundan sonra yapılır.
+    # handle returns only after the message is written to the DLQ; the offset is committed
+    # afterwards.
     await consumer.handle(event())
     assert len(producer.calls) == 3
 
 
-# --- döngü ve readiness -------------------------------------------------------------
+# --- loop and readiness ---
 
 
 class FakeKafkaConsumer:
@@ -182,7 +183,7 @@ async def test_readiness_fails_when_a_consumer_loop_died() -> None:
     consumer = InlineConsumer()
     check = consumers_alive([consumer])
     with pytest.raises(RuntimeError, match="inline-dlq"):
-        await check()  # hiç başlamadı
+        await check()  # never started
 
     async def forever() -> None:
         await asyncio.Event().wait()

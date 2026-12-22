@@ -1,4 +1,4 @@
-"""payments tablosu
+"""payments table
 
 Revision ID: 0002
 Revises: 0001

@@ -1,15 +1,15 @@
 /**
- * Sepetin tarayıcıda saklanması. Her kullanıcının sepeti kendi anahtarında durur: aynı
- * tarayıcıda çıkış yapıp başka bir hesapla girilince önceki kullanıcının sepeti görünmez.
+ * Cart persistence in the browser. Each user's cart has its own key, so after signing out and
+ * signing in with another account the previous cart is not visible.
  */
 import { type Cart, emptyCart } from "./cart"
 
-// Kullanıcıya özel anahtardan önceki sürümün ortak anahtarı; bulunursa silinir.
+// Shared key used before per-user keys; removed when found.
 const LEGACY_KEY = "cart"
 
 export const cartStorageKey = (userId: string) => `cart:${userId}`
 
-/** Kullanıcının kayıtlı sepeti; kullanıcı henüz bilinmiyorsa ya da kayıt yoksa boş sepet. */
+/** The user's saved cart; empty if the user is not known yet or nothing is saved. */
 export function loadCart(userId: string | null, newKey: () => string): Cart {
   localStorage.removeItem(LEGACY_KEY)
   if (!userId) return emptyCart(newKey)
@@ -17,7 +17,7 @@ export function loadCart(userId: string | null, newKey: () => string): Cart {
     const raw = localStorage.getItem(cartStorageKey(userId))
     if (raw) return JSON.parse(raw) as Cart
   } catch {
-    // bozuk kayıt: boş sepetle devam
+    // corrupt entry: start with an empty cart
   }
   return emptyCart(newKey)
 }

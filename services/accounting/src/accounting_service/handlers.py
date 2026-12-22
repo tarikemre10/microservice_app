@@ -1,8 +1,8 @@
-"""Accounting servisinin mesaj karşılayıcıları (accounting.commands).
+"""Accounting message handlers (accounting.commands).
 
-- `AuthorizeCard`: Create Order Saga'nın pivot adımı. Sonuç kalıcı olarak kaydedilir;
-  aynı sipariş için komut tekrar gelirse yeniden karar verilmez, kayıtlı sonuç döner.
-- `ReverseAuthorization`: Cancel Order Saga'nın retriable adımı; hiç başarısız olmaz.
+- `AuthorizeCard`: pivot step of the Create Order Saga. The result is stored; if the command
+  arrives again for the same order the stored result is returned instead of deciding again.
+- `ReverseAuthorization`: retriable step of the Cancel Order Saga; never fails.
 """
 
 import logging
@@ -51,5 +51,5 @@ async def on_reverse_authorization(session: AsyncSession, command: Envelope) -> 
     if payment is not None and payment.state == PaymentState.AUTHORIZED:
         payment.state = PaymentState.REVERSED
         logger.info("authorization reversed", extra={"order_id": order_id})
-    # Kayıt yoksa ya da zaten geri alınmışsa da SUCCESS: geri alınacak bir yetki kalmadı.
+    # Also SUCCESS when there is no record or it is already reversed: nothing left to reverse.
     reply(session, command, Outcome.SUCCESS)

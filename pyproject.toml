@@ -3,7 +3,7 @@ name = "food-delivery"
 version = "0.1.0"
 description = "Food Delivery App – uv workspace kökü"
 requires-python = ">=3.13"
-# Kök proje tüm workspace üyelerine bağlıdır; böylece `uv sync` hepsini tek ortama kurar.
+# The root project depends on all workspace members so `uv sync` installs them into one env.
 dependencies = [
     "fd-common",
     "auth-service",
@@ -28,7 +28,7 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-# Yeni servisler buraya eklenir.
+# New services are added here.
 members = [
     "libs/common",
     "services/auth",

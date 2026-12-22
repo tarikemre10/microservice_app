@@ -1,8 +1,6 @@
-"""Delivery servisinin iş akışları: kurye ekranı (setCourierAvailability, findMyDeliveries,
-noteDeliveryPickedUp, noteDeliveryDelivered).
+"""Delivery workflows for the courier screen.
 
-HTTP bilmez. Kurye atamasının kendisi assignment.py'dedir (advisory lock ile sıraya girer).
-Geçersiz adımda domain hataları (`TicketNotReady`, `UnsupportedStateTransition`) yukarı çıkar.
+Courier assignment itself is in assignment.py (serialized by an advisory lock).
 """
 
 import logging
@@ -30,7 +28,7 @@ class NotFound(ServiceError):
 async def _courier(session: AsyncSession, courier_id: str, lock: bool = False) -> Courier:
     courier = await session.get(Courier, courier_id, with_for_update=lock)
     if courier is None:
-        # Kayıttan hemen sonra UserRegistered henüz işlenmemiş olabilir (eventual consistency).
+        # Right after registration UserRegistered may not be processed yet (eventual consistency).
         raise NotFound("Kurye profili henüz oluşmadı.")
     return courier
 
@@ -49,7 +47,7 @@ async def _my_delivery(session: AsyncSession, courier_id: str, delivery_id: str)
 
 
 async def get_courier(session: AsyncSession, courier_id: str) -> tuple[Courier, Delivery | None]:
-    """Kurye ve elindeki teslimat (yoksa None)."""
+    """The courier and their current delivery (or None)."""
     courier = await _courier(session, courier_id)
     return courier, await _current_delivery(session, courier)
 
@@ -57,11 +55,11 @@ async def get_courier(session: AsyncSession, courier_id: str) -> tuple[Courier, 
 async def set_availability(
     session: AsyncSession, courier_id: str, available: bool
 ) -> tuple[Courier, Delivery | None]:
-    """Müsait olan ve boştaki kuryeye bekleyen en eski teslimat hemen atanır."""
+    """An available, idle courier immediately gets the oldest waiting delivery."""
     await lock_assignments(session)
     courier = await _courier(session, courier_id, lock=True)
     if available and not courier.available:
-        courier.idle_since = datetime.now(UTC)  # boşta bekleme süresi şimdi başlar
+        courier.idle_since = datetime.now(UTC)  # idle time starts now
     courier.available = available
     await assign_waiting_delivery(session, courier)
     await session.commit()
@@ -73,7 +71,7 @@ async def set_availability(
 
 
 async def my_deliveries(session: AsyncSession, courier_id: str) -> list[Delivery]:
-    """Kuryenin aktif teslimatı (varsa) ve geçmişi; en yeni atanan önce."""
+    """The courier's active delivery (if any) and history, newest assignment first."""
     rows = await session.scalars(
         select(Delivery)
         .where(Delivery.courier_id == courier_id)
@@ -84,8 +82,8 @@ async def my_deliveries(session: AsyncSession, courier_id: str) -> list[Delivery
 
 async def pick_up(session: AsyncSession, courier_id: str, delivery_id: str) -> Delivery:
     delivery = await _my_delivery(session, courier_id, delivery_id)
-    if delivery.pick_up():  # hazır değilse TicketNotReady
-        # Kitchen bu event'le ticket'ı PICKED_UP yapar.
+    if delivery.pick_up():  # TicketNotReady if not ready
+        # Kitchen marks the ticket PICKED_UP from this event.
         publish(session, "DeliveryPickedUp", delivery, courierId=courier_id)
         logger.info("delivery picked up", extra={"delivery_id": delivery.id})
     await session.commit()
@@ -93,7 +91,7 @@ async def pick_up(session: AsyncSession, courier_id: str, delivery_id: str) -> D
 
 
 async def deliver(session: AsyncSession, courier_id: str, delivery_id: str) -> Delivery:
-    """Teslim edilince kurye boşa çıkar; müsaitse bekleyen teslimat hemen ona atanır."""
+    """After delivery the courier is idle and, if available, gets the next waiting delivery."""
     await lock_assignments(session)
     delivery = await _my_delivery(session, courier_id, delivery_id)
     if delivery.deliver():

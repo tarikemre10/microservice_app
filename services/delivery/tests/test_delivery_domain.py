@@ -1,4 +1,4 @@
-"""Teslimat durum makinesi (DB'siz unit testler)."""
+"""Delivery state machine (unit tests without a DB)."""
 
 from itertools import product
 
@@ -36,7 +36,7 @@ def test_pickup_requires_ready_ticket() -> None:
     with pytest.raises(TicketNotReady):
         check_pickup(S.COURIER_ASSIGNED, ready_for_pickup=False)
     check_pickup(S.COURIER_ASSIGNED, ready_for_pickup=True)
-    check_pickup(S.PICKED_UP, ready_for_pickup=True)  # tekrar
+    check_pickup(S.PICKED_UP, ready_for_pickup=True)  # repeat
 
 
 def test_delivery_lifecycle_on_model() -> None:

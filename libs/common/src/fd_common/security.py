@@ -1,8 +1,8 @@
-"""Servis tarafında kimlik: gateway'in geçtiği X-User-* header'larından kullanıcıyı okur.
+"""Service-side identity: reads the user from the X-User-* headers set by the gateway.
 
-Kitap: Access token deseni (s. 354). Token'ı gateway (Traefik ForwardAuth → auth/verify)
-doğrular; servisler JWT görmez, yalnızca header'ları okur. Traefik bu header'ları her istekte
-silip yeniden yazdığı için istemci tarafından sahtelenemezler.
+Access token pattern: the gateway (Traefik ForwardAuth -> auth/verify) validates the token;
+services never see the JWT. Traefik strips and rewrites these headers on every request, so
+clients cannot forge them.
 """
 
 from enum import StrEnum
@@ -27,8 +27,8 @@ class CurrentUser(BaseModel):
     role: Role
 
 
-# Yalnızca Swagger'daki "Authorize" butonu için: token'ı Authorization header'ına koyar.
-# Doğrulamayı gateway yapar; burada token okunmaz (auto_error=False).
+# Only for Swagger's "Authorize" button, which puts the token in the Authorization header. The
+# gateway validates it; the token is not read here (auto_error=False).
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
 
@@ -37,7 +37,7 @@ async def get_current_user(
     user_id: Annotated[str | None, Header(alias=USER_ID_HEADER, include_in_schema=False)] = None,
     role: Annotated[str | None, Header(alias=USER_ROLE_HEADER, include_in_schema=False)] = None,
 ) -> CurrentUser:
-    """Giriş yapmış kullanıcıyı döner; header yoksa (anonim istek) 401."""
+    """Returns the signed-in user; 401 without headers (anonymous request)."""
     if not user_id or not role:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
@@ -51,7 +51,7 @@ async def get_current_user(
 
 
 def require_roles(*roles: Role):
-    """Belirtilen rollerden birine sahip kullanıcıyı döner; değilse 403."""
+    """Returns the user if they have one of the given roles; otherwise 403."""
 
     async def dependency(
         user: Annotated[CurrentUser, Depends(get_current_user)],

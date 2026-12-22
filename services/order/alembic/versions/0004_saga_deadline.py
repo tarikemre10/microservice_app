@@ -1,4 +1,4 @@
-"""saga_instances.deadline_at ve timeouts (saga zaman aşımı)
+"""saga_instances.deadline_at and timeouts (saga timeouts)
 
 Revision ID: 0004
 Revises: 0003

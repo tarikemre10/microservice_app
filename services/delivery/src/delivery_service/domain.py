@@ -1,6 +1,7 @@
-"""Delivery domain'i: teslimat durum makinesi (saf Python, DB'siz test edilir).
+"""Delivery domain: delivery state machine (pure Python, tested without a DB).
 
-Teslimat, restoran siparişi kabul edince (TicketAccepted) açılır; id'si siparişin id'sidir.
+A delivery is opened when the restaurant accepts the order (TicketAccepted); its id is the
+order id.
 """
 
 from collections.abc import Mapping
@@ -15,14 +16,14 @@ class DeliveryState(StrEnum):
 
 
 class DeliveryAction(StrEnum):
-    ASSIGN = "assign"  # müsait kurye bulundu
-    PICK_UP = "pick_up"  # kurye restorandan aldı (ticket hazırsa)
-    DELIVER = "deliver"  # kurye müşteriye teslim etti
+    ASSIGN = "assign"  # available courier found
+    PICK_UP = "pick_up"  # courier picked it up at the restaurant (if the ticket is ready)
+    DELIVER = "deliver"  # courier delivered it to the customer
 
 
 S, A = DeliveryState, DeliveryAction
 
-# docs/messaging.md §6'daki Delivery durum makinesi.
+# Delivery state machine from docs/messaging.md §6.
 TRANSITIONS: Mapping[tuple[DeliveryState, DeliveryAction], DeliveryState] = {
     (S.WAITING_FOR_COURIER, A.ASSIGN): S.COURIER_ASSIGNED,
     (S.COURIER_ASSIGNED, A.PICK_UP): S.PICKED_UP,
@@ -39,11 +40,11 @@ class UnsupportedStateTransition(Exception):
 
 
 class TicketNotReady(Exception):
-    """Restoran siparişi henüz hazır işaretlemedi (TicketReadyForPickup gelmedi)."""
+    """The restaurant has not marked the order ready yet (no TicketReadyForPickup)."""
 
 
 def apply(state: DeliveryState, action: DeliveryAction) -> tuple[DeliveryState, bool]:
-    """Yeni durumu ve değişip değişmediğini döner; hedef durumdaysa tekrar sayılır (no-op)."""
+    """Returns the new state and whether it changed; being in the target state is a no-op."""
     if TARGET[action] == state:
         return state, False
     try:
@@ -53,6 +54,6 @@ def apply(state: DeliveryState, action: DeliveryAction) -> tuple[DeliveryState, 
 
 
 def check_pickup(state: DeliveryState, ready_for_pickup: bool) -> None:
-    """Teslim alma ön koşulu (docs/domain.md): ticket READY_FOR_PICKUP olmalı."""
+    """Pickup precondition (docs/domain.md): the ticket must be READY_FOR_PICKUP."""
     if state is S.COURIER_ASSIGNED and not ready_for_pickup:
         raise TicketNotReady("Sipariş henüz hazır değil.")

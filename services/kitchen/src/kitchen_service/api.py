@@ -1,8 +1,4 @@
-"""Kitchen servisinin HTTP uçları: restoranın ticket ekranı (findTickets, acceptOrder, ...).
-
-Yalnızca HTTP katmanıdır: isteği doğrular (schemas), iş akışını service.py'ye bırakır ve
-servis/domain hatalarını HTTP status'una çevirir.
-"""
+"""HTTP endpoints of Kitchen: the restaurant's ticket screen."""
 
 from typing import Annotated, NoReturn
 
@@ -22,7 +18,7 @@ OwnerDep = Annotated[CurrentUser, Depends(require_roles(Role.RESTAURANT))]
 
 def _to_http(exc: service.ServiceError | UnsupportedStateTransition) -> NoReturn:
     if isinstance(exc, UnsupportedStateTransition):
-        # Örn. CANCEL_PENDING (iptal sürüyor, semantic lock) ya da sıra dışı adım.
+        # E.g. CANCEL_PENDING (cancellation in progress, semantic lock) or a step out of order.
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     raise HTTPException(status.HTTP_404_NOT_FOUND, exc.message) from exc
 
@@ -43,7 +39,7 @@ async def find_tickets(
 async def accept_ticket(
     ticket_id: str, body: AcceptIn, user: OwnerDep, session: SessionDep
 ) -> TicketOut:
-    """acceptOrder: ticket ACCEPTED olur; bundan sonra sipariş iptal edilemez (S6)."""
+    """acceptOrder: the ticket becomes ACCEPTED; after this the order can no longer be cancelled."""
     try:
         ticket = await service.accept(session, user.id, ticket_id, body.ready_by)
     except _ERRORS as exc:

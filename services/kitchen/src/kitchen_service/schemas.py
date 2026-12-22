@@ -1,5 +1,3 @@
-"""Kitchen servisinin HTTP şemaları (istek/cevap modelleri) ve ORM → cevap dönüşümü."""
-
 from datetime import UTC, datetime, timedelta
 
 from pydantic import AwareDatetime, BaseModel, field_validator
@@ -11,7 +9,7 @@ MAX_READY_AHEAD = timedelta(hours=24)
 
 
 class AcceptIn(BaseModel):
-    # Mutlak saat, saat dilimiyle (ör. "2026-12-22T19:30:00+03:00"); gelecekte olmalı.
+    # Absolute time with time zone (e.g. "2026-12-22T19:30:00+03:00"); must be in the future.
     ready_by: AwareDatetime
 
     @field_validator("ready_by")

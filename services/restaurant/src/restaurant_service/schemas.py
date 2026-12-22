@@ -1,5 +1,3 @@
-"""Restaurant servisinin HTTP şemaları (istek/cevap modelleri) ve ORM → cevap dönüşümü."""
-
 from decimal import Decimal
 from typing import Annotated
 
@@ -8,17 +6,17 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_
 from restaurant_service.models import Restaurant
 
 CENTS = Decimal("0.01")
-# En fazla 2 ondalık; "25" → "25.00" olarak saklanır ve döner.
+# At most 2 decimals; "25" is stored and returned as "25.00".
 Money = Annotated[
     Decimal, Field(max_digits=10, decimal_places=2), AfterValidator(lambda v: v.quantize(CENTS))
 ]
-# Baştaki/sondaki boşluklar kırpılır; yalnızca boşluktan oluşan ad 422 alır.
+# Leading/trailing whitespace is stripped; a whitespace-only name gets 422.
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 class MenuItemIn(BaseModel):
-    id: str | None = None  # varsa mevcut ürün güncellenir, yoksa yeni ürün eklenir
+    id: str | None = None  # existing item is updated if present, otherwise a new one is added
     name: Name
     price: Annotated[Money, Field(gt=0)]
 

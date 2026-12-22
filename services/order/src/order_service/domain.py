@@ -1,8 +1,8 @@
-"""Order domain'i: durum makinesi ve sipariş oluşturma kuralları.
+"""Order domain: state machine and order creation rules.
 
-Bu modül veritabanını ve HTTP'yi bilmez; saf Python'dur ve doğrudan unit test edilir.
-Model (`models.Order`) geçişleri buradaki tabloya göre yapar, API sipariş kurallarını
-`build_order` ile uygular. Saga (Aşama 8) aynı geçiş metotlarını kullanır.
+Pure Python without DB or HTTP, unit tested directly. The model (`models.Order`) follows the
+transition table here and the API applies the order rules through `build_order`. The sagas
+use the same transition methods.
 """
 
 from collections.abc import Iterable, Mapping
@@ -15,19 +15,19 @@ class OrderState(StrEnum):
     APPROVAL_PENDING = "APPROVAL_PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
-    CANCEL_PENDING = "CANCEL_PENDING"  # semantic lock: iptal sürerken sipariş kilitli
+    CANCEL_PENDING = "CANCEL_PENDING"  # semantic lock: the order is locked while cancelling
     CANCELLED = "CANCELLED"
 
 
 class OrderAction(StrEnum):
-    APPROVE = "approve"  # Create Order Saga başarılı
-    REJECT = "reject"  # Create Order Saga başarısız (compensation)
-    BEGIN_CANCEL = "begin_cancel"  # Cancel Order Saga başladı
-    CONFIRM_CANCEL = "confirm_cancel"  # iptal tamamlandı
-    UNDO_CANCEL = "undo_cancel"  # iptal reddedildi (ticket kabul edilmiş): compensation
+    APPROVE = "approve"  # Create Order Saga succeeded
+    REJECT = "reject"  # Create Order Saga failed (compensation)
+    BEGIN_CANCEL = "begin_cancel"  # Cancel Order Saga started
+    CONFIRM_CANCEL = "confirm_cancel"  # cancellation completed
+    UNDO_CANCEL = "undo_cancel"  # cancellation rejected (ticket already accepted): compensation
 
 
-# docs/messaging.md §6'daki Order durum makinesi. Tabloda olmayan her geçiş geçersizdir.
+# Order state machine from docs/messaging.md §6. Any transition not listed is invalid.
 TRANSITIONS: Mapping[tuple[OrderState, OrderAction], OrderState] = {
     (OrderState.APPROVAL_PENDING, OrderAction.APPROVE): OrderState.APPROVED,
     (OrderState.APPROVAL_PENDING, OrderAction.REJECT): OrderState.REJECTED,
@@ -51,7 +51,7 @@ def next_state(state: OrderState, action: OrderAction) -> OrderState:
         raise UnsupportedStateTransition(state, action) from None
 
 
-# --------------------------------------------------------------------------- sipariş kuralları
+# --- order rules ---
 
 MAX_QUANTITY = 20
 
@@ -79,7 +79,7 @@ class MenuItemInfo:
 
 @dataclass(frozen=True)
 class RestaurantMenu:
-    """Order servisinin restoran menüsü kopyasından (replica) okunan anlık görüntü."""
+    """Snapshot read from Order's copy of the restaurant menu."""
 
     id: str
     name: str
@@ -112,13 +112,13 @@ class OrderDraft:
 
 
 def build_order(menu: RestaurantMenu, requested: Iterable[RequestedLine]) -> OrderDraft:
-    """İstenen kalemleri menüye göre fiyatlar ve sipariş kurallarını uygular.
+    """Prices the requested items from the menu and applies the order rules.
 
-    - Ürün ad ve fiyatı istemciden değil menü kopyasından alınır (fiyat manipüle edilemez).
-    - Aynı ürün birden fazla satırda gelirse miktarlar toplanır.
-    - Her ürünün miktarı 1..MAX_QUANTITY, toplam ≥ restoranın minimum sipariş tutarı olmalıdır.
+    - Item names and prices come from the menu copy, not the client (prices cannot be forged).
+    - Quantities of the same item on several lines are added up.
+    - Each quantity must be 1..MAX_QUANTITY and the total >= the restaurant's minimum order.
     """
-    quantities: dict[str, int] = {}  # ilk geliş sırası korunur
+    quantities: dict[str, int] = {}  # keeps first-seen order
     for line in requested:
         if line.menu_item_id not in menu.items:
             raise OrderValidationError(

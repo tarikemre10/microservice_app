@@ -1,4 +1,4 @@
-"""Create Order ve Cancel Order sagaları (gerçek Postgres; katılımcı cevapları elle üretilir)."""
+"""Create Order and Cancel Order sagas (real Postgres; participant replies are faked)."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -51,7 +51,7 @@ async def ctx() -> AsyncIterator[tuple[AsyncClient, Database]]:
         yield client, db
 
 
-# --------------------------------------------------------------------------- yardımcılar
+# --- helpers ---
 
 
 async def messages(db: Database, kind: str) -> list[Envelope]:
@@ -73,7 +73,7 @@ async def event_types(db: Database) -> list[str]:
 async def answer(
     db: Database, expected: str, outcome: Outcome = OK, payload: dict[str, Any] | None = None
 ) -> Envelope:
-    """Saga'nın son gönderdiği komutu doğrular ve katılımcı adına cevaplar."""
+    """Checks the saga's last sent command and replies on behalf of the participant."""
     command = (await messages(db, "command"))[-1]
     assert command.type == expected
     reply = Envelope(
@@ -124,11 +124,11 @@ async def approved_order(client: AsyncClient, db: Database) -> str:
     return order_id
 
 
-# --------------------------------------------------------------------------- Create Order Saga
+# --- Create Order Saga ---
 
 
 async def test_happy_path_approves_order(ctx) -> None:
-    """S1: müşteri doğrulanır, ticket açılır, kart yetkilendirilir, sipariş APPROVED."""
+    """Consumer verified, ticket created, card authorized, order APPROVED."""
     client, db = ctx
     order_id = await place_order(client)
     assert (await order(client, order_id))["state"] == "APPROVAL_PENDING"
@@ -152,7 +152,7 @@ async def test_happy_path_approves_order(ctx) -> None:
     assert await event_types(db) == ["OrderCreated", "OrderApproved"]
     [saga] = await sagas(db)
     assert (saga.saga_type, saga.state, saga.expected_reply) == ("CREATE_ORDER", "COMPLETED", None)
-    # Bütün komutlar aynı saga_id'yi taşır.
+    # All commands carry the same saga_id.
     assert {c.saga_id for c in await messages(db, "command")} == {saga.id}
 
 
@@ -162,7 +162,7 @@ async def test_unknown_consumer_rejects_order(ctx) -> None:
     await answer(db, "VerifyConsumer", FAIL, reason("CONSUMER_NOT_FOUND"))
     body = await order(client, order_id)
     assert (body["state"], body["rejection_reason"]) == ("REJECTED", "CONSUMER_NOT_FOUND")
-    assert await command_types(db) == ["VerifyConsumer"]  # sonraki adımlara hiç geçilmez
+    assert await command_types(db) == ["VerifyConsumer"]  # later steps are never reached
     rejected = (await messages(db, "event"))[-1]
     assert (rejected.type, rejected.payload) == (
         "OrderRejected",
@@ -177,18 +177,18 @@ async def test_ticket_failure_rejects_without_reject_ticket(ctx) -> None:
     await answer(db, "VerifyConsumer")
     await answer(db, "CreateTicket", FAIL, reason("RESTAURANT_NOT_FOUND"))
     assert (await order(client, order_id))["state"] == "REJECTED"
-    # Başarısız adım tamamlanmadığı için compensation'ı (RejectTicket) gönderilmez.
+    # The failed step did not complete, so its compensation (RejectTicket) is not sent.
     assert await command_types(db) == ["VerifyConsumer", "CreateTicket"]
 
 
 async def test_declined_card_compensates(ctx) -> None:
-    """S2: pivot başarısız → RejectTicket → sipariş REJECTED."""
+    """Pivot fails -> RejectTicket -> order REJECTED."""
     client, db = ctx
     order_id = await place_order(client, card="4000 0000 0000 0002")
     await answer(db, "VerifyConsumer")
     await answer(db, "CreateTicket", payload={"ticketId": order_id})
     await answer(db, "AuthorizeCard", FAIL, reason("CARD_DECLINED"))
-    # Ticket geri alınana kadar sipariş hâlâ bekler.
+    # The order still waits until the ticket is rolled back.
     assert (await order(client, order_id))["state"] == "APPROVAL_PENDING"
     reject = await answer(db, "RejectTicket")
     assert reject.payload == {"orderId": order_id}
@@ -202,7 +202,7 @@ async def test_unexpected_and_duplicate_replies_are_ignored(ctx) -> None:
     client, db = ctx
     order_id = await place_order(client)
     verify = await answer(db, "VerifyConsumer")
-    # Aynı cevap yeni bir message_id ile tekrar geldi: saga ikinci kez ilerlemez.
+    # The same reply arrives again with a new message_id: the saga does not advance twice.
     duplicate = Envelope(
         type="VerifyConsumerReply",
         kind=MessageKind.REPLY,
@@ -211,7 +211,7 @@ async def test_unexpected_and_duplicate_replies_are_ignored(ctx) -> None:
         outcome=OK,
     )
     await consumer.handle(duplicate)
-    # Bilinmeyen saga'ya gelen cevap
+    # Reply for an unknown saga
     await consumer.handle(duplicate.model_copy(update={"message_id": "x", "saga_id": "nope"}))
     assert await command_types(db) == ["VerifyConsumer", "CreateTicket"]
     assert (await order(client, order_id))["state"] == "APPROVAL_PENDING"
@@ -224,7 +224,7 @@ async def test_retriable_step_failure_marks_saga_failed(ctx) -> None:
     await answer(db, "CreateTicket", payload={"ticketId": order_id})
     await answer(db, "AuthorizeCard")
     await answer(db, "ApproveTicket", FAIL, reason("INVALID_TICKET_STATE"))
-    # Pivot geçildi: geri sarılmaz, elle müdahale için FAILED olarak işaretlenir.
+    # Past the pivot: no rollback, marked FAILED for manual intervention.
     assert (await order(client, order_id))["state"] == "APPROVAL_PENDING"
     [saga] = await sagas(db)
     assert (saga.state, saga.failure_reason) == ("FAILED", "INVALID_TICKET_STATE")
@@ -241,17 +241,17 @@ async def test_compensation_failure_marks_saga_failed(ctx) -> None:
     assert (await order(client, order_id))["state"] == "APPROVAL_PENDING"
 
 
-# --------------------------------------------------------------------------- Cancel Order Saga
+# --- Cancel Order Saga ---
 
 
 async def test_cancel_order(ctx) -> None:
-    """S5: CANCEL_PENDING → ticket iptali → ödeme geri alınır → CANCELLED."""
+    """CANCEL_PENDING -> ticket cancelled -> payment reversed -> CANCELLED."""
     client, db = ctx
     order_id = await approved_order(client, db)
     response = await client.post(f"{BASE}/{order_id}/cancel", headers=CUSTOMER)
     assert response.status_code == 202
     assert response.json()["state"] == "CANCEL_PENDING"
-    # Semantic lock: iptal sürerken ikinci iptal reddedilir.
+    # Semantic lock: a second cancellation is rejected while cancelling.
     assert (await client.post(f"{BASE}/{order_id}/cancel", headers=CUSTOMER)).status_code == 409
 
     await answer(db, "BeginCancelTicket")
@@ -265,7 +265,7 @@ async def test_cancel_order(ctx) -> None:
 
 
 async def test_late_cancel_is_rejected(ctx) -> None:
-    """S6: restoran kabul etmiş → pivot başarısız → sipariş APPROVED'a döner, neden görünür."""
+    """Restaurant accepted -> pivot fails -> order back to APPROVED with a visible reason."""
     client, db = ctx
     order_id = await approved_order(client, db)
     await client.post(f"{BASE}/{order_id}/cancel", headers=CUSTOMER)
@@ -277,7 +277,7 @@ async def test_late_cancel_is_rejected(ctx) -> None:
     )
     assert "ReverseAuthorization" not in await command_types(db)
     assert (await sagas(db))[-1].state == "COMPENSATED"
-    # Yeni bir iptal denemesi mümkündür ve eski nedeni temizler.
+    # A new cancellation attempt is possible and clears the old reason.
     retry = await client.post(f"{BASE}/{order_id}/cancel", headers=CUSTOMER)
     assert retry.status_code == 202
     assert retry.json()["cancel_rejection_reason"] is None
@@ -288,7 +288,7 @@ async def test_only_approved_order_can_be_cancelled(ctx) -> None:
     order_id = await place_order(client)  # APPROVAL_PENDING
     response = await client.post(f"{BASE}/{order_id}/cancel", headers=CUSTOMER)
     assert response.status_code == 409
-    assert len(await sagas(db)) == 1  # yalnızca Create Order Saga
+    assert len(await sagas(db)) == 1  # only the Create Order Saga
 
 
 async def test_cancel_requires_owner(ctx) -> None:
@@ -300,11 +300,11 @@ async def test_cancel_requires_owner(ctx) -> None:
     assert (await order(client, order_id))["state"] == "APPROVED"
 
 
-# --------------------------------------------------------------------------- zaman aşımı (Aşama 12)
+# --- timeouts ---
 
 
 async def expire(db: Database) -> None:
-    """Bekleyen cevabın süresini geçmiş gibi yapar."""
+    """Pretends the pending reply's deadline has passed."""
     async with db.session_factory() as session, session.begin():
         await session.execute(
             update(SagaInstance)
@@ -343,7 +343,7 @@ async def test_create_ticket_timeout_compensates_from_the_timed_out_step(ctx) ->
     await answer(db, "VerifyConsumer")
     await expire(db)
     await watcher(db).check_once()
-    # CreateTicket belki işlendi: onun compensation'ı (RejectTicket) da gönderilir.
+    # CreateTicket may have been processed: its compensation (RejectTicket) is sent too.
     assert await command_types(db) == ["VerifyConsumer", "CreateTicket", "RejectTicket"]
     await answer(db, "RejectTicket")
     body = await order(client, order_id)
@@ -389,7 +389,8 @@ async def test_compensation_timeout_resends_the_compensation(ctx) -> None:
     assert (await command_types(db))[-2:] == ["RejectTicket", "RejectTicket"]
     await answer(db, "RejectTicket")
     body = await order(client, order_id)
-    # Asıl neden korunur: zaman aşımı geri sarma sırasında oldu, neden kart reddi.
+    # The original reason is kept: the timeout happened during rollback, the reason is card
+    # declined.
     assert (body["state"], body["rejection_reason"]) == ("REJECTED", "CARD_DECLINED")
 
 

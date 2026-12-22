@@ -3,7 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class BaseServiceSettings(BaseSettings):
-    """Her servisin ayarlarının temeli. Değerler ortam değişkenlerinden okunur."""
+    """Base settings for every service, read from environment variables."""
 
     model_config = SettingsConfigDict(env_ignore_empty=True, extra="ignore")
 
@@ -12,7 +12,7 @@ class BaseServiceSettings(BaseSettings):
     DATABASE_URL: str | None = None
     KAFKA_BOOTSTRAP_SERVERS: str | None = None
     LOG_LEVEL: str = "INFO"
-    # Ayarlıysa span'ler OTLP/gRPC ile bu adrese gönderilir (ör. http://jaeger:4317).
+    # If set, spans are sent via OTLP/gRPC to this address (e.g. http://jaeger:4317).
     OTEL_EXPORTER_OTLP_ENDPOINT: str | None = None
 
     @field_validator("API_PREFIX")

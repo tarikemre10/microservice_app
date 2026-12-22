@@ -20,8 +20,8 @@ import {
 } from "@/features/restaurant/menuSchema"
 
 /**
- * Restoran oluşturma ve menü düzenleme için tek form. `editMenuOnly` iken restoran bilgileri
- * salt okunurdur; yalnızca menü satırları değişir (id'ler korunur → PUT menu).
+ * One form for creating a restaurant and editing its menu. With `editMenuOnly` the restaurant
+ * fields are read-only and only menu rows change (ids are kept -> PUT menu).
  */
 export function RestaurantForm({
   defaultValues,

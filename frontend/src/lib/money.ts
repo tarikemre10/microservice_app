@@ -1,6 +1,6 @@
 /**
- * Para hesapları kuruş (tam sayı) üzerinden yapılır: API fiyatları metin olarak verir
- * ("90.50") ve 0.1 + 0.2 gibi kayan nokta hataları toplamı bozmasın.
+ * Money is calculated in cents (integers): the API sends prices as strings ("90.50") and
+ * floating point errors like 0.1 + 0.2 must not break totals.
  */
 
 export function toCents(amount: string | number): number {
