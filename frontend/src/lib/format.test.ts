@@ -74,3 +74,20 @@ describe("ticket ve teslimat rozetleri", () => {
     expect(ticketBadge("NEW_STATE").label).toBe("NEW_STATE")
   })
 })
+
+describe("restaurant decline and courier release", () => {
+  it("treats a declined order as final and failed", () => {
+    expect(isFinalStatus("DECLINED")).toBe(true)
+    expect(statusTone("DECLINED")).toBe("failed")
+    expect(ticketBadge("DECLINED")).toEqual({
+      code: "DECLINED",
+      label: "Reddedildi",
+      tone: "failed",
+    })
+  })
+
+  it("labels decline reasons and the release event", () => {
+    expect(reasonLabel("OUT_OF_STOCK")).toBe("Malzeme kalmadı")
+    expect(eventLabel("CourierReleased")).toBe("Kurye teslimatı bıraktı")
+  })
+})

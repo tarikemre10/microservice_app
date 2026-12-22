@@ -18,7 +18,12 @@ export const formatDate = (iso: string | null | undefined) =>
 export const formatTime = (iso: string) => timeFormatter.format(new Date(iso))
 
 // Status codes from Order History (services/order_history/.../status.py).
-export const FINAL_STATUSES = new Set(["DELIVERED", "REJECTED", "CANCELLED"])
+export const FINAL_STATUSES = new Set([
+  "DELIVERED",
+  "REJECTED",
+  "CANCELLED",
+  "DECLINED",
+])
 
 export const isFinalStatus = (code: string) => FINAL_STATUSES.has(code)
 
@@ -26,7 +31,8 @@ export type StatusTone = "pending" | "active" | "success" | "failed"
 
 export function statusTone(code: string): StatusTone {
   if (code === "DELIVERED") return "success"
-  if (code === "REJECTED" || code === "CANCELLED") return "failed"
+  if (code === "REJECTED" || code === "CANCELLED" || code === "DECLINED")
+    return "failed"
   if (code === "APPROVAL_PENDING" || code === "APPROVED") return "pending"
   return "active"
 }
@@ -40,6 +46,10 @@ const REASONS: Record<string, string> = {
   INVALID_TICKET_STATE: "Sipariş bu aşamada değiştirilemez",
   SAGA_TIMEOUT: "Zaman aşımı: servislerden biri cevap vermedi",
   UNKNOWN: "Bilinmeyen hata",
+  OUT_OF_STOCK: "Malzeme kalmadı",
+  TOO_BUSY: "Restoran çok yoğun",
+  CLOSING: "Restoran kapanıyor",
+  OTHER: "Restoran siparişi alamıyor",
 }
 
 export const reasonLabel = (reason: string | null | undefined) =>
@@ -55,6 +65,7 @@ const EVENTS: Record<string, string> = {
   TicketReadyForPickup: "Hazır, kurye bekleniyor",
   DeliveryScheduled: "Teslimat planlandı",
   CourierAssigned: "Kurye atandı",
+  CourierReleased: "Kurye teslimatı bıraktı",
   DeliveryPickedUp: "Kurye siparişi aldı",
   DeliveryDelivered: "Teslim edildi",
 }
@@ -78,6 +89,7 @@ const TICKET_STATES: Record<string, [string, StatusTone]> = {
   PICKED_UP: ["Kurye aldı", "success"],
   CANCEL_PENDING: ["İptal ediliyor", "failed"],
   CANCELLED: ["İptal edildi", "failed"],
+  DECLINED: ["Reddedildi", "failed"],
 }
 
 const DELIVERY_STATES: Record<string, [string, StatusTone]> = {

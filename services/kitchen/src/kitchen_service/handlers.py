@@ -95,6 +95,16 @@ async def _transition(session: AsyncSession, command: Envelope, action: TicketAc
         logger.info("reject ticket: no ticket, nothing to compensate", extra={"order_id": order_id})
         reply(session, command, Outcome.SUCCESS, {"ticketId": order_id})
         return
+    if (
+        ticket is not None
+        and ticket.ticket_state is TicketState.DECLINED
+        and action in (TicketAction.BEGIN_CANCEL, TicketAction.CONFIRM_CANCEL)
+    ):
+        # The restaurant declined first: nothing left to cancel, so the customer's cancel saga
+        # can finish (Order skips the TicketDeclined event because the order is already cancelling).
+        logger.info("cancel ticket: already declined", extra={"order_id": order_id})
+        reply(session, command, Outcome.SUCCESS, {"ticketId": order_id})
+        return
     if ticket is None:
         reason = TICKET_NOT_FOUND
     else:

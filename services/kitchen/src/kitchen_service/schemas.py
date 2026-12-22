@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from pydantic import AwareDatetime, BaseModel, field_validator
 
-from kitchen_service.domain import TicketState
+from kitchen_service.domain import DeclineReason, TicketState
 from kitchen_service.models import Ticket
 
 MAX_READY_AHEAD = timedelta(hours=24)
@@ -23,6 +23,10 @@ class AcceptIn(BaseModel):
         return value
 
 
+class DeclineIn(BaseModel):
+    reason: DeclineReason
+
+
 class TicketLineItemOut(BaseModel):
     menu_item_id: str
     name: str
@@ -36,6 +40,7 @@ class TicketOut(BaseModel):
     state: TicketState
     ready_by: datetime | None
     accepted_at: datetime | None
+    decline_reason: DeclineReason | None
     line_items: list[TicketLineItemOut]
     created_at: datetime
 
@@ -48,6 +53,7 @@ class TicketOut(BaseModel):
             state=ticket.ticket_state,
             ready_by=ticket.ready_by,
             accepted_at=ticket.accepted_at,
+            decline_reason=ticket.decline_reason,
             line_items=[
                 TicketLineItemOut(menu_item_id=li.menu_item_id, name=li.name, quantity=li.quantity)
                 for li in ticket.line_items

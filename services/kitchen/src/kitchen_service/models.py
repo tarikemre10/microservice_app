@@ -23,6 +23,7 @@ class Ticket(Base):
     state: Mapped[str] = mapped_column(String(32))
     ready_by: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decline_reason: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -51,6 +52,13 @@ class Ticket(Base):
         if changed:
             self.ready_by = ready_by
             self.accepted_at = datetime.now(UTC)
+        return changed
+
+    def decline(self, reason: str) -> bool:
+        """Declines the order before accepting it; the reason is kept for the history."""
+        changed = self.apply_action(TicketAction.DECLINE)
+        if changed:
+            self.decline_reason = reason
         return changed
 
 

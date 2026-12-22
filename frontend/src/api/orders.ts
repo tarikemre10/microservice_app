@@ -26,6 +26,7 @@ export type OrderOut = {
   card_last4: string
   rejection_reason: string | null
   cancel_rejection_reason: string | null
+  decline_reason: string | null
 }
 
 export const ordersApi = {

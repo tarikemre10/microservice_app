@@ -9,7 +9,12 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from delivery_service.assignment import assign_waiting_delivery, lock_assignments, publish
+from delivery_service.assignment import (
+    assign_courier,
+    assign_waiting_delivery,
+    lock_assignments,
+    publish,
+)
 from delivery_service.models import Courier, Delivery
 
 logger = logging.getLogger("delivery")
@@ -103,3 +108,24 @@ async def deliver(session: AsyncSession, courier_id: str, delivery_id: str) -> D
         logger.info("delivery delivered", extra={"delivery_id": delivery.id})
     await session.commit()
     return delivery
+
+
+async def release(
+    session: AsyncSession, courier_id: str, delivery_id: str
+) -> tuple[Courier, Delivery | None]:
+    """The courier gives back a delivery before pickup and goes on a break.
+
+    The delivery is offered to the next available courier right away (or waits), under the same
+    assignment lock as every other assignment.
+    """
+    await lock_assignments(session)
+    delivery = await _my_delivery(session, courier_id, delivery_id)
+    delivery.release()  # UnsupportedStateTransition after pickup
+    courier = await _courier(session, courier_id, lock=True)
+    courier.current_delivery_id = None
+    courier.available = False  # so the same delivery is not assigned back
+    publish(session, "CourierReleased", delivery, courierId=courier_id)
+    await assign_courier(session, delivery)
+    await session.commit()
+    logger.info("delivery released", extra={"delivery_id": delivery.id, "courier_id": courier_id})
+    return courier, None

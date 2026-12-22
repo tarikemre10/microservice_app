@@ -34,6 +34,8 @@ export const deliveryApi = {
   mine: () => api<DeliveryOut[]>("/delivery/deliveries/mine"),
   pickup: (id: string) =>
     api<DeliveryOut>(`/delivery/deliveries/${id}/pickup`, { method: "POST" }),
+  release: (id: string) =>
+    api<CourierOut>(`/delivery/deliveries/${id}/release`, { method: "POST" }),
   deliver: (id: string) =>
     api<DeliveryOut>(`/delivery/deliveries/${id}/deliver`, { method: "POST" }),
 }

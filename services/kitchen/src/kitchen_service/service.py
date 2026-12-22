@@ -13,7 +13,13 @@ from fd_common.messaging import publish_event
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kitchen_service.domain import ACTIVE_STATES, HIDDEN_STATES, TicketAction, TicketState
+from kitchen_service.domain import (
+    ACTIVE_STATES,
+    HIDDEN_STATES,
+    DeclineReason,
+    TicketAction,
+    TicketState,
+)
 from kitchen_service.models import KitchenRestaurant, Ticket
 
 EVENTS_TOPIC = "kitchen.events"
@@ -98,6 +104,20 @@ async def accept(
         lambda t: t.accept(ready_by),
         "TicketAccepted",
         {"readyBy": ready_by.isoformat()},
+    )
+
+
+async def decline(
+    session: AsyncSession, owner_id: str, ticket_id: str, reason: DeclineReason
+) -> Ticket:
+    """The restaurant declines the order; Order cancels it and reverses the payment."""
+    return await _change(
+        session,
+        owner_id,
+        ticket_id,
+        lambda t: t.decline(reason),
+        "TicketDeclined",
+        {"reason": reason.value},
     )
 
 

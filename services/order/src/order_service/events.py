@@ -48,4 +48,4 @@ def order_rejected(session: AsyncSession, order: Order) -> None:
 
 
 def order_cancelled(session: AsyncSession, order: Order) -> None:
-    _publish(session, order, "OrderCancelled", {})
+    _publish(session, order, "OrderCancelled", {"declineReason": order.decline_reason})

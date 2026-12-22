@@ -16,7 +16,7 @@ import { StatusBadge } from "@/components/Orders/StatusBadge"
 import { Card, CardContent } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { myRestaurantQuery } from "@/features/restaurant/queries"
-import { formatClock, formatDate, ticketBadge } from "@/lib/format"
+import { formatClock, formatDate, reasonLabel, ticketBadge } from "@/lib/format"
 
 const POLL_MS = 3000
 const ACTIVE_ORDER: TicketState[] = [
@@ -25,7 +25,7 @@ const ACTIVE_ORDER: TicketState[] = [
   "PREPARING",
   "READY_FOR_PICKUP",
 ]
-const HISTORY: TicketState[] = ["PICKED_UP", "CANCELLED"]
+const HISTORY: TicketState[] = ["PICKED_UP", "CANCELLED", "DECLINED"]
 
 export const Route = createFileRoute("/_layout/_restaurant/kitchen")({
   component: Kitchen,
@@ -147,6 +147,7 @@ function TicketHistory() {
                   .map((l) => `${l.quantity} × ${l.name}`)
                   .join(", ")}
                 {t.ready_by && ` · hazır ${formatClock(t.ready_by)}`}
+                {t.decline_reason && ` · ${reasonLabel(t.decline_reason)}`}
               </span>
             </div>
             <StatusBadge status={ticketBadge(t.state)} testId="ticket-status" />

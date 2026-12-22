@@ -345,3 +345,62 @@ async def test_accept_and_cancel_race_has_single_winner(ctx, attempt) -> None:
         assert accept.status_code == 409
         assert state == "CANCEL_PENDING"
         assert cancel_reply.outcome is Outcome.SUCCESS
+
+
+# --- restaurant declines ---
+
+
+async def test_decline_publishes_event_once(ctx) -> None:
+    client, db = ctx
+    await restaurant()
+    await awaiting_ticket()
+    body = {"reason": "OUT_OF_STOCK"}
+    response = await client.post(f"{BASE}/o-1/decline", json=body, headers=OWNER)
+    assert response.status_code == 200, response.text
+    assert (response.json()["state"], response.json()["decline_reason"]) == (
+        "DECLINED",
+        "OUT_OF_STOCK",
+    )
+    # Double click: no change, no second event
+    again = await client.post(f"{BASE}/o-1/decline", json={"reason": "TOO_BUSY"}, headers=OWNER)
+    assert again.json()["decline_reason"] == "OUT_OF_STOCK"
+    events = await outbox(db, "event")
+    assert [(e.type, e.payload) for e in events] == [
+        ("TicketDeclined", {"orderId": "o-1", "restaurantId": "r-1", "reason": "OUT_OF_STOCK"})
+    ]
+    # Declined tickets leave the active list but stay in the history filter.
+    assert (await client.get(BASE, headers=OWNER)).json() == []
+    history = await client.get(BASE, params={"state": "DECLINED"}, headers=OWNER)
+    assert [t["id"] for t in history.json()] == ["o-1"]
+
+
+async def test_decline_rules(ctx) -> None:
+    client, db = ctx
+    await restaurant()
+    await restaurant(owner="owner-2", restaurant_id="r-2")
+    await awaiting_ticket("o-1")
+    await awaiting_ticket("o-2")
+    await awaiting_ticket("o-3")
+    body = {"reason": "TOO_BUSY"}
+    await client.post(f"{BASE}/o-1/accept", json={"ready_by": ready_by()}, headers=OWNER)
+    assert (await client.post(f"{BASE}/o-1/decline", json=body, headers=OWNER)).status_code == 409
+    await consumer.handle(command("BeginCancelTicket", "o-2"))  # customer is cancelling
+    assert (await client.post(f"{BASE}/o-2/decline", json=body, headers=OWNER)).status_code == 409
+    other = as_user("owner-2", "restaurant")
+    assert (await client.post(f"{BASE}/o-3/decline", json=body, headers=other)).status_code == 404
+    bad = {"reason": "NO_REASON"}
+    assert (await client.post(f"{BASE}/o-3/decline", json=bad, headers=OWNER)).status_code == 422
+    assert await ticket_state(db, "o-3") == "AWAITING_ACCEPTANCE"
+
+
+async def test_cancel_commands_succeed_on_declined_ticket(ctx) -> None:
+    """The restaurant declined before the customer's cancel reached the ticket."""
+    client, db = ctx
+    await restaurant()
+    await awaiting_ticket()
+    await client.post(f"{BASE}/o-1/decline", json={"reason": "CLOSING"}, headers=OWNER)
+    for command_type in ("BeginCancelTicket", "ConfirmCancelTicket"):
+        await consumer.handle(command(command_type))
+        reply = await last_reply(db)
+        assert (reply.type, reply.outcome) == (f"{command_type}Reply", Outcome.SUCCESS)
+    assert await ticket_state(db) == "DECLINED"

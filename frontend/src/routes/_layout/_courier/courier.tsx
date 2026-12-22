@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
 import { Clock, Loader2, MapPin, Store } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { type DeliveryOut, deliveryApi } from "@/api/delivery"
@@ -13,6 +13,7 @@ import {
   ListSkeleton,
 } from "@/components/Common/QueryState"
 import { StatusBadge } from "@/components/Orders/StatusBadge"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { LoadingButton } from "@/components/ui/loading-button"
 import useCustomToast from "@/hooks/useCustomToast"
@@ -112,6 +113,7 @@ function Courier() {
           loading={action.isPending}
           onPickup={() => action.mutate(() => deliveryApi.pickup(current.id))}
           onDeliver={() => action.mutate(() => deliveryApi.deliver(current.id))}
+          onRelease={() => action.mutate(() => deliveryApi.release(current.id))}
         />
       ) : (
         <EmptyState>
@@ -154,12 +156,15 @@ function CurrentDelivery({
   loading,
   onPickup,
   onDeliver,
+  onRelease,
 }: {
   delivery: DeliveryOut
   loading: boolean
   onPickup: () => void
   onDeliver: () => void
+  onRelease: () => void
 }) {
+  const [confirmRelease, setConfirmRelease] = useState(false)
   return (
     <Card data-testid="current-delivery" data-state={delivery.state}>
       <CardHeader className="flex flex-row items-start justify-between gap-2">
@@ -202,6 +207,39 @@ function CurrentDelivery({
               >
                 Restoran siparişi henüz hazır işaretlemedi.
               </p>
+            )}
+            {confirmRelease ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span>
+                  Teslimat başka bir kuryeye verilecek, sen molaya geçeceksin.
+                </span>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={loading}
+                  onClick={onRelease}
+                  data-testid="confirm-release"
+                >
+                  Bırak
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmRelease(false)}
+                >
+                  Vazgeç
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                className="self-start"
+                onClick={() => setConfirmRelease(true)}
+                data-testid="release-delivery"
+              >
+                Teslimatı bırak
+              </Button>
             )}
           </div>
         )}

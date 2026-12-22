@@ -52,6 +52,7 @@ class OrderOut(BaseModel):
     card_last4: str
     rejection_reason: str | None
     cancel_rejection_reason: str | None
+    decline_reason: str | None
     created_at: datetime
 
     @classmethod
@@ -75,5 +76,6 @@ class OrderOut(BaseModel):
             card_last4=order.card_last4,
             rejection_reason=order.rejection_reason,
             cancel_rejection_reason=order.cancel_rejection_reason,
+            decline_reason=order.decline_reason,
             created_at=order.created_at,
         )

@@ -303,3 +303,55 @@ async def test_roles_and_ownership(ctx) -> None:
     other = await client.post(f"{BASE}/deliveries/o-1/pickup", headers=courier("k-2"))
     assert other.status_code == 404
     assert (await client.get(f"{BASE}/deliveries/mine", headers=courier("k-2"))).json() == []
+
+
+# --- courier releases a delivery ---
+
+
+async def test_release_reassigns_to_next_courier(ctx) -> None:
+    client, db = ctx
+    await register_courier("k-1")
+    await register_courier("k-2", name="Zeynep")
+    await set_available(client, "k-1")
+    await new_delivery("o-1")  # goes to k-1
+    await set_available(client, "k-2")
+    response = await client.post(f"{BASE}/deliveries/o-1/release", headers=courier("k-1"))
+    assert response.status_code == 200, response.text
+    assert (response.json()["available"], response.json()["current_delivery"]) == (False, None)
+    k2 = (await client.get(f"{BASE}/couriers/me", headers=courier("k-2"))).json()
+    assert k2["current_delivery"]["id"] == "o-1"
+    released = [e for e in await events(db) if e.type == "CourierReleased"]
+    assert [e.payload for e in released] == [
+        {"deliveryId": "o-1", "orderId": "o-1", "courierId": "k-1"}
+    ]
+    assert (await event_types(db))[-2:] == ["CourierReleased", "CourierAssigned"]
+    # The released delivery is no longer in k-1's list.
+    assert (await client.get(f"{BASE}/deliveries/mine", headers=courier("k-1"))).json() == []
+
+
+async def test_released_delivery_waits_without_free_courier(ctx) -> None:
+    client, db = ctx
+    await register_courier("k-1")
+    await set_available(client, "k-1")
+    await new_delivery("o-1")
+    await client.post(f"{BASE}/deliveries/o-1/release", headers=courier("k-1"))
+    async with db.session_factory() as session:
+        delivery = await session.get(Delivery, "o-1")
+        assert (delivery.state, delivery.courier_id) == ("WAITING_FOR_COURIER", None)
+    # The courier is on a break; when available again they get the waiting delivery.
+    me = await set_available(client, "k-1")
+    assert me["current_delivery"]["id"] == "o-1"
+
+
+async def test_release_rules(ctx) -> None:
+    client, _ = ctx
+    await register_courier("k-1")
+    await register_courier("k-2")
+    await set_available(client, "k-1")
+    await new_delivery("o-1")
+    other = await client.post(f"{BASE}/deliveries/o-1/release", headers=courier("k-2"))
+    assert other.status_code == 404
+    await handle("TicketReadyForPickup", orderId="o-1", restaurantId="r-1")
+    await client.post(f"{BASE}/deliveries/o-1/pickup", headers=courier("k-1"))
+    late = await client.post(f"{BASE}/deliveries/o-1/release", headers=courier("k-1"))
+    assert late.status_code == 409

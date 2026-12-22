@@ -18,6 +18,7 @@ export type OrderHistoryItem = {
   courier: string | null
   ready_by: string | null
   rejection_reason: string | null
+  decline_reason: string | null
   created_at: string | null
 }
 

@@ -28,9 +28,11 @@ Tüm istekler `/api/...` ile gateway'den girer. Traefik her isteği ForwardAuth 
 | order | `POST /api/orders` (opsiyonel `Idempotency-Key` header'ı), `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel` | müşteri | createOrder, getOrder, cancelOrder |
 | kitchen | `GET /api/kitchen/tickets` | restoran | findTickets |
 | kitchen | `POST /api/kitchen/tickets/{id}/accept`, `.../preparing`, `.../ready` | restoran | acceptOrder, notePreparationStarted, noteOrderReadyForPickup |
+| kitchen | `POST /api/kitchen/tickets/{id}/decline` (`reason`: OUT_OF_STOCK, TOO_BUSY, CLOSING, OTHER) | restoran | declineOrder |
 | accounting | `GET /api/accounting/payments/{orderId}` | müşteri | ödeme durumu (bilgi amaçlı) |
 | delivery | `GET /api/delivery/couriers/me`, `PUT /api/delivery/couriers/me/availability`, `GET /api/delivery/deliveries/mine` | kurye | profil ve elindeki teslimat, setCourierAvailability, findMyDeliveries |
 | delivery | `POST /api/delivery/deliveries/{id}/pickup`, `.../deliver` | kurye | noteDeliveryPickedUp, noteDeliveryDelivered |
+| delivery | `POST /api/delivery/deliveries/{id}/release` (teslim almadan önce) | kurye | releaseDelivery |
 | order-history | `GET /api/order-history`, `GET /api/order-history/{orderId}` | müşteri | findOrderHistory, getOrderDetails |
 
 ## 3. İşbirlikleri

@@ -18,12 +18,14 @@ class TicketState(StrEnum):
     PICKED_UP = "PICKED_UP"
     CANCEL_PENDING = "CANCEL_PENDING"  # semantic lock: cannot be accepted while cancelling
     CANCELLED = "CANCELLED"
+    DECLINED = "DECLINED"  # declined by the restaurant before accepting
 
 
 class TicketAction(StrEnum):
     APPROVE = "approve"  # ApproveTicket (Create Order Saga, step 5)
     REJECT = "reject"  # RejectTicket (Create Order Saga compensation)
     ACCEPT = "accept"  # restaurant accepted
+    DECLINE = "decline"  # restaurant declined
     START_PREPARING = "start_preparing"
     MARK_READY = "mark_ready"
     PICK_UP = "pick_up"  # DeliveryPickedUp
@@ -38,6 +40,7 @@ TRANSITIONS: Mapping[tuple[TicketState, TicketAction], TicketState] = {
     (S.CREATE_PENDING, A.APPROVE): S.AWAITING_ACCEPTANCE,
     (S.CREATE_PENDING, A.REJECT): S.CREATE_REJECTED,
     (S.AWAITING_ACCEPTANCE, A.ACCEPT): S.ACCEPTED,
+    (S.AWAITING_ACCEPTANCE, A.DECLINE): S.DECLINED,
     (S.AWAITING_ACCEPTANCE, A.BEGIN_CANCEL): S.CANCEL_PENDING,
     (S.CANCEL_PENDING, A.CONFIRM_CANCEL): S.CANCELLED,
     (S.ACCEPTED, A.START_PREPARING): S.PREPARING,
@@ -58,6 +61,13 @@ ACTIVE_STATES = (S.AWAITING_ACCEPTANCE, S.ACCEPTED, S.PREPARING, S.READY_FOR_PIC
 
 # Tickets in a running saga (CREATE_PENDING) or rejected by the saga are never shown.
 HIDDEN_STATES = frozenset({S.CREATE_PENDING, S.CREATE_REJECTED})
+
+
+class DeclineReason(StrEnum):
+    OUT_OF_STOCK = "OUT_OF_STOCK"
+    TOO_BUSY = "TOO_BUSY"
+    CLOSING = "CLOSING"
+    OTHER = "OTHER"
 
 
 class UnsupportedStateTransition(Exception):

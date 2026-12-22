@@ -52,3 +52,16 @@ def test_full_lifecycle_on_model() -> None:
     for action in (A.APPROVE, A.ACCEPT, A.START_PREPARING, A.MARK_READY, A.PICK_UP):
         assert ticket.apply_action(action)
     assert ticket.ticket_state is S.PICKED_UP
+
+
+@pytest.mark.parametrize("state", [S.CREATE_PENDING, S.ACCEPTED, S.CANCEL_PENDING, S.CANCELLED])
+def test_decline_only_from_awaiting_acceptance(state) -> None:
+    with pytest.raises(UnsupportedStateTransition):
+        apply(state, A.DECLINE)
+
+
+def test_decline_keeps_first_reason() -> None:
+    ticket = Ticket(state=S.AWAITING_ACCEPTANCE)
+    assert ticket.decline("OUT_OF_STOCK")
+    assert not ticket.decline("TOO_BUSY")
+    assert (ticket.ticket_state, ticket.decline_reason) == (S.DECLINED, "OUT_OF_STOCK")

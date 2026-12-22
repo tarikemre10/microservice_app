@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kitchen_service import service
 from kitchen_service.domain import TicketState, UnsupportedStateTransition
-from kitchen_service.schemas import AcceptIn, TicketOut
+from kitchen_service.schemas import AcceptIn, DeclineIn, TicketOut
 
 router = APIRouter(tags=["kitchen"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -42,6 +42,18 @@ async def accept_ticket(
     """acceptOrder: the ticket becomes ACCEPTED; after this the order can no longer be cancelled."""
     try:
         ticket = await service.accept(session, user.id, ticket_id, body.ready_by)
+    except _ERRORS as exc:
+        _to_http(exc)
+    return TicketOut.from_model(ticket)
+
+
+@router.post("/tickets/{ticket_id}/decline")
+async def decline_ticket(
+    ticket_id: str, body: DeclineIn, user: OwnerDep, session: SessionDep
+) -> TicketOut:
+    """Declines a ticket awaiting acceptance; the order is cancelled and the payment reversed."""
+    try:
+        ticket = await service.decline(session, user.id, ticket_id, body.reason)
     except _ERRORS as exc:
         _to_http(exc)
     return TicketOut.from_model(ticket)

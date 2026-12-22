@@ -18,7 +18,7 @@ from fd_common.messaging import BaseMessageConsumer, Envelope
 from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.errors import ConnectionFailure, DuplicateKeyError
 
-from order_history_service.status import EVENT_STAGES
+from order_history_service.status import EVENT_STAGES, LOWERING_EVENTS
 
 TOPICS = ["order.events", "kitchen.events", "delivery.events"]
 GROUP_ID = "order-history"
@@ -42,10 +42,14 @@ def _fields(event: Envelope) -> dict[str, Any]:
             }
         case "OrderRejected":
             return {"rejectionReason": p.get("reason")}
+        case "OrderCancelled":
+            return {"declineReason": p.get("declineReason")}
         case "TicketAccepted":
             return {"readyBy": p.get("readyBy")}
         case "CourierAssigned":
             return {"courierName": p.get("courierName")}
+        case "CourierReleased":
+            return {"courierName": None}
     return {}
 
 
@@ -53,16 +57,19 @@ async def apply_event(orders: AsyncCollection, event: Envelope) -> bool:
     """Applies the event to the read model; returns False if it was already applied."""
     field, stage = EVENT_STAGES[event.type]
     order_id = event.payload["orderId"]
+    update: dict[str, Any] = {
+        "$set": _fields(event),
+        "$max": {"updatedAt": event.occurred_at},
+        "$push": {"timeline": {"type": event.type, "at": event.occurred_at}},
+        "$addToSet": {"applied": event.message_id},
+    }
+    if event.type in LOWERING_EVENTS:
+        update["$min"] = {field: int(stage)}
+    else:
+        update["$max"][field] = int(stage)
     try:
         await orders.update_one(
-            {"_id": order_id, "applied": {"$ne": event.message_id}},
-            {
-                "$set": _fields(event),
-                "$max": {field: int(stage), "updatedAt": event.occurred_at},
-                "$push": {"timeline": {"type": event.type, "at": event.occurred_at}},
-                "$addToSet": {"applied": event.message_id},
-            },
-            upsert=True,
+            {"_id": order_id, "applied": {"$ne": event.message_id}}, update, upsert=True
         )
     except DuplicateKeyError:
         return False

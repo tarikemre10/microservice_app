@@ -44,8 +44,10 @@ classDiagram
 | Restoran | R2 | `reviseMenu()` |
 | Restoran | R3 | `acceptOrder()` |
 | Restoran | R4 | `notePreparationStarted()`, `noteOrderReadyForPickup()` |
+| Restoran | R5 | `declineOrder()` |
 | Kurye | K1 | `setCourierAvailability()` |
 | Kurye | K3 | `noteDeliveryPickedUp()`, `noteDeliveryDelivered()` |
+| Kurye | K4 | `releaseDelivery()` |
 
 **Sorgular (veriyi okur)**
 

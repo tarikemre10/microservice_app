@@ -52,6 +52,8 @@ class Order(Base):
     rejection_reason: Mapped[str | None] = mapped_column(String(64))
     # Reason of the last rejected cancellation (e.g. TICKET_ALREADY_ACCEPTED).
     cancel_rejection_reason: Mapped[str | None] = mapped_column(String(64))
+    # Set when the restaurant declined the order (e.g. OUT_OF_STOCK).
+    decline_reason: Mapped[str | None] = mapped_column(String(32))
     # Idempotency-Key sent by the client: a repeated request does not create a new order.
     idempotency_key: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -87,6 +89,11 @@ class Order(Base):
     def begin_cancel(self) -> None:
         self._apply(OrderAction.BEGIN_CANCEL)
         self.cancel_rejection_reason = None
+
+    def begin_decline(self, reason: str) -> None:
+        """The restaurant declined: lock the order like a cancellation and keep the reason."""
+        self.begin_cancel()
+        self.decline_reason = reason
 
     def confirm_cancel(self) -> None:
         self._apply(OrderAction.CONFIRM_CANCEL)

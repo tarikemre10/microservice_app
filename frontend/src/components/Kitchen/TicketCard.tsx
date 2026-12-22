@@ -2,19 +2,28 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Clock } from "lucide-react"
 import { useState } from "react"
 
-import { kitchenApi, type TicketOut } from "@/api/kitchen"
+import { type DeclineReason, kitchenApi, type TicketOut } from "@/api/kitchen"
 import { StatusBadge } from "@/components/Orders/StatusBadge"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { LoadingButton } from "@/components/ui/loading-button"
 import useCustomToast from "@/hooks/useCustomToast"
-import { formatClock, formatDate, ticketBadge } from "@/lib/format"
+import { formatClock, formatDate, reasonLabel, ticketBadge } from "@/lib/format"
 import { defaultReadyTime, readyByFromTime } from "@/lib/time"
+
+const DECLINE_REASONS: DeclineReason[] = [
+  "OUT_OF_STOCK",
+  "TOO_BUSY",
+  "CLOSING",
+  "OTHER",
+]
 
 export function TicketCard({ ticket }: { ticket: TicketOut }) {
   const queryClient = useQueryClient()
   const { showErrorToast } = useCustomToast()
   const [readyTime, setReadyTime] = useState(() => defaultReadyTime(new Date()))
+  const [declining, setDeclining] = useState(false)
 
   // Refresh the list on every outcome, including 409 (e.g. the customer is cancelling: semantic
   // lock).
@@ -94,6 +103,48 @@ export function TicketCard({ ticket }: { ticket: TicketOut }) {
               >
                 {readyBy.error}
               </p>
+            )}
+            {declining ? (
+              <div
+                className="flex flex-col gap-2"
+                data-testid="decline-reasons"
+              >
+                <span className="text-sm font-medium">Reddetme nedeni</span>
+                <div className="flex flex-wrap gap-2">
+                  {DECLINE_REASONS.map((reason) => (
+                    <Button
+                      key={reason}
+                      variant="destructive"
+                      size="sm"
+                      disabled={action.isPending}
+                      onClick={() =>
+                        action.mutate(() =>
+                          kitchenApi.decline(ticket.id, reason),
+                        )
+                      }
+                      data-testid={`decline-${reason}`}
+                    >
+                      {reasonLabel(reason)}
+                    </Button>
+                  ))}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setDeclining(false)}
+                  >
+                    Vazgeç
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button
+                variant="outline"
+                className="self-start"
+                onClick={() => setDeclining(true)}
+                data-testid="decline-ticket"
+              >
+                Reddet
+              </Button>
             )}
           </div>
         )}

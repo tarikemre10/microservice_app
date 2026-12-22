@@ -66,3 +66,12 @@ async def deliver(delivery_id: str, user: CourierDep, session: SessionDep) -> De
         return DeliveryOut.from_model(await service.deliver(session, user.id, delivery_id))
     except _ERRORS as exc:
         _to_http(exc)
+
+
+@router.post("/deliveries/{delivery_id}/release")
+async def release(delivery_id: str, user: CourierDep, session: SessionDep) -> CourierOut:
+    """Gives the delivery back before pickup; the courier goes on a break."""
+    try:
+        return CourierOut.from_model(*await service.release(session, user.id, delivery_id))
+    except _ERRORS as exc:
+        _to_http(exc)

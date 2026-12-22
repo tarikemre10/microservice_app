@@ -34,6 +34,7 @@ class OrderHistoryItem(BaseModel):
     courier: str | None
     ready_by: str | None
     rejection_reason: str | None
+    decline_reason: str | None
     created_at: datetime | None
     updated_at: datetime | None
 
@@ -72,6 +73,7 @@ def _fields(doc: dict[str, Any]) -> dict[str, Any]:
         "courier": shown.courier,
         "ready_by": doc.get("readyBy"),
         "rejection_reason": doc.get("rejectionReason"),
+        "decline_reason": doc.get("declineReason"),
         "created_at": doc.get("createdAt"),
         "updated_at": doc.get("updatedAt"),
     }

@@ -83,3 +83,9 @@ def test_every_stage_has_a_label() -> None:
         DeliveryStage.DELIVERED.name,
     }
     assert names <= set(LABELS)
+
+
+def test_restaurant_decline_has_its_own_status() -> None:
+    declined = view("OrderCreated", "OrderApproved", "OrderCancelled", declineReason="TOO_BUSY")
+    shown = display_status(declined)
+    assert (shown.code, shown.label, shown.courier) == ("DECLINED", "Restoran reddetti", None)

@@ -1,4 +1,4 @@
-"""Create Order and Cancel Order sagas (real Postgres; participant replies are faked)."""
+"""Create, Cancel and Decline Order sagas (real Postgres; participant replies are faked)."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -14,7 +14,12 @@ from fd_common.testing import api_client, as_user, requires_postgres
 from httpx import AsyncClient
 from order_service.api import router
 from order_service.config import Settings
-from order_service.handlers import consumer
+from order_service.handlers import (
+    OrderNotApprovedYet,
+    consumer,
+    kitchen_consumer,
+    on_ticket_declined,
+)
 from order_service.models import Base, SagaInstance
 from order_service.saga import saga_manager
 from order_service.saga.timeouts import SagaTimeoutWatcher
@@ -33,6 +38,7 @@ async def ctx() -> AsyncIterator[tuple[AsyncClient, Database]]:
     app = create_app(Settings(DATABASE_URL=None, KAFKA_BOOTSTRAP_SERVERS=None), routers=[router])
     async with api_client(app, Base.metadata) as (client, db):
         consumer.attach_db(db)
+        kitchen_consumer.attach_db(db)
         await consumer.handle(
             Envelope(
                 type="RestaurantCreated",
@@ -422,3 +428,66 @@ async def test_two_watchers_do_not_handle_the_same_saga_twice(ctx) -> None:
     handled = await asyncio.gather(watcher(db).check_once(), watcher(db).check_once())
     assert sorted(handled) == [0, 1]
     assert (await command_types(db)).count("RejectTicket") == 1
+
+
+# --- Decline Order Saga (restaurant declined) ---
+
+
+def ticket_declined(order_id: str, why: str = "OUT_OF_STOCK") -> Envelope:
+    payload = {"orderId": order_id, "restaurantId": "r-1", "reason": why}
+    return Envelope(
+        type="TicketDeclined", kind=MessageKind.EVENT, source="kitchen", payload=payload
+    )
+
+
+async def test_restaurant_decline_cancels_order(ctx) -> None:
+    """TicketDeclined -> CANCEL_PENDING -> payment reversed -> CANCELLED with the reason."""
+    client, db = ctx
+    order_id = await approved_order(client, db)
+    event = ticket_declined(order_id)
+    assert await kitchen_consumer.handle(event)
+    assert (await order(client, order_id))["state"] == "CANCEL_PENDING"
+    # Semantic lock: the customer cannot start a cancel meanwhile.
+    assert (await client.post(f"{BASE}/{order_id}/cancel", headers=CUSTOMER)).status_code == 409
+    await answer(db, "ReverseAuthorization")
+    body = await order(client, order_id)
+    assert (body["state"], body["decline_reason"]) == ("CANCELLED", "OUT_OF_STOCK")
+    cancelled = (await messages(db, "event"))[-1]
+    assert (cancelled.type, cancelled.payload["declineReason"]) == (
+        "OrderCancelled",
+        "OUT_OF_STOCK",
+    )
+    decline_saga = (await sagas(db))[-1]
+    assert (decline_saga.saga_type, decline_saga.state) == ("DECLINE_ORDER", "COMPLETED")
+    # The same event again is skipped by the idempotent consumer.
+    assert not await kitchen_consumer.handle(event)
+
+
+async def test_decline_waits_until_order_is_approved(ctx) -> None:
+    """TicketDeclined can arrive before ApproveTicketReply: retried as a transient error."""
+    client, db = ctx
+    order_id = await place_order(client)
+    await answer(db, "VerifyConsumer")
+    await answer(db, "CreateTicket", payload={"ticketId": order_id})
+    await answer(db, "AuthorizeCard")
+    async with db.session_factory() as session:
+        with pytest.raises(OrderNotApprovedYet):
+            await on_ticket_declined(session, ticket_declined(order_id))
+    assert kitchen_consumer.is_transient(OrderNotApprovedYet(order_id))
+    await answer(db, "ApproveTicket")
+    assert await kitchen_consumer.handle(ticket_declined(order_id))
+    assert (await command_types(db))[-1] == "ReverseAuthorization"
+
+
+async def test_decline_skipped_while_customer_cancels(ctx) -> None:
+    """The customer's cancel saga is already running: Kitchen lets it finish, Order skips."""
+    client, db = ctx
+    order_id = await approved_order(client, db)
+    await client.post(f"{BASE}/{order_id}/cancel", headers=CUSTOMER)
+    assert await kitchen_consumer.handle(ticket_declined(order_id))
+    assert [s.saga_type for s in await sagas(db)] == ["CREATE_ORDER", "CANCEL_ORDER"]
+    await answer(db, "BeginCancelTicket")  # Kitchen: ticket already declined -> SUCCESS
+    await answer(db, "ReverseAuthorization")
+    await answer(db, "ConfirmCancelTicket")
+    body = await order(client, order_id)
+    assert (body["state"], body["decline_reason"]) == ("CANCELLED", None)

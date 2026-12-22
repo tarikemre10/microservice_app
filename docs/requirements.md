@@ -24,9 +24,11 @@
 | R2 | Restoran | Menümü düzenleyebilirim (ürün ekle/çıkar, fiyat değiştir). |
 | R3 | Restoran | Gelen siparişi, hazır olacağı saati belirterek kabul edebilirim. |
 | R4 | Restoran | Siparişin hazırlanmaya başladığını ve hazır olduğunu bildirebilirim. |
+| R5 | Restoran | Gelen siparişi, kabul etmeden önce bir nedenle (malzeme yok, çok yoğun, kapanıyor) reddedebilirim. |
 | K1 | Kurye | Müsait / müsait değil durumumu değiştirebilirim. |
 | K2 | Kurye | Bana atanan teslimatı ve alım/teslim adreslerini görebilirim. |
 | K3 | Kurye | Siparişi restorandan teslim aldığımı ve müşteriye teslim ettiğimi bildirebilirim. |
+| K4 | Kurye | Bana atanan teslimatı, teslim almadan önce bırakabilirim; teslimat başka bir kuryeye verilir. |
 
 ## 4. Senaryolar
 
@@ -95,6 +97,25 @@ When   müşteri sipariş verir
 Then   sipariş APPROVAL_PENDING olarak kabul edilir, mesaj Kafka'da bekler
   And  servis geri geldiğinde saga kaldığı yerden tamamlanır
 ```
+
+**S9 – Restoranın reddi (R5, Decline Order Saga)**
+```
+Given  AWAITING_ACCEPTANCE durumunda bir ticket
+When   restoran siparişi bir nedenle reddeder
+Then   ticket DECLINED olur
+  And  ödeme yetkisi geri alınır, sipariş CANCELLED olur ve ret nedeni saklanır
+  And  müşteri "Restoran reddetti" durumunu ve nedeni görür
+```
+
+**S10 – Kuryenin teslimatı bırakması (K4)**
+```
+Given  kuryeye atanmış, henüz teslim alınmamış bir teslimat
+When   kurye teslimatı bırakır
+Then   kurye molaya geçer, teslimat yeniden kurye bekler
+  And  müsait başka bir kurye varsa teslimat hemen ona atanır
+  And  müşteri yeniden "Kurye bekleniyor", ardından yeni kuryenin adını görür
+```
+
 
 ## 5. İşlevsel olmayan gereksinimler
 

@@ -1,4 +1,5 @@
-"""Order flows on the real stack: sagas, compensation, semantic lock, CQRS, authorization."""
+"""Order flows on the real stack: sagas, compensation, semantic lock, CQRS, authorization,
+restaurant decline and courier release."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from support import (
     order_state,
     place_order,
     ready_by,
+    register_and_login,
     ticket,
 )
 
@@ -245,3 +247,64 @@ def test_order_history_lists_newest_first(customer, restaurant):
     created = [i["created_at"] for i in items]
     assert created == sorted(created, reverse=True)
     assert {i["restaurant_name"] for i in items} == {restaurant["name"]}
+
+
+def test_restaurant_decline_cancels_and_refunds(customer, owner, restaurant):
+    order_id = place_order(customer, restaurant, {"Pilav": 2}).json()["id"]
+    order_state(customer, order_id, "APPROVED")
+    eventually(lambda: ticket(owner, order_id, "AWAITING_ACCEPTANCE"), what="ticket görünür")
+
+    declined = owner.api.ok(
+        "POST", f"/kitchen/tickets/{order_id}/decline", json={"reason": "OUT_OF_STOCK"}
+    )
+    assert declined["state"] == "DECLINED"
+    # Decline Order Saga: the payment is reversed and the order cancelled with the reason.
+    order = order_state(customer, order_id, "CANCELLED")
+    assert order["decline_reason"] == "OUT_OF_STOCK"
+    assert customer.api.ok("GET", f"/accounting/payments/{order_id}")["state"] == "REVERSED"
+    doc = history(customer, order_id, "DECLINED")
+    assert (doc["status"]["label"], doc["decline_reason"]) == ("Restoran reddetti", "OUT_OF_STOCK")
+    assert ticket(owner, order_id) is None
+    assert ticket(owner, order_id, "DECLINED")["decline_reason"] == "OUT_OF_STOCK"
+    # The order is closed: neither cancel nor accept is possible any more.
+    assert customer.api.post(f"/orders/{order_id}/cancel").status_code == 409
+    late = owner.api.post(f"/kitchen/tickets/{order_id}/accept", json={"ready_by": ready_by()})
+    assert late.status_code == 409
+
+
+def test_courier_release_reassigns_delivery(customer, owner, courier, restaurant, suffix):
+    second = register_and_login("courier", f"E2E Kurye 2 {suffix}", f"{suffix}k2")
+    eventually(
+        lambda: second.api.get("/delivery/couriers/me").status_code == 200 or None,
+        what="ikinci kurye profili oluştu",
+    )
+    order_id = place_order(customer, restaurant, {"Mercimek Çorbası": 1}).json()["id"]
+    order_state(customer, order_id, "APPROVED")
+    accept(owner, order_id)
+    # The test courier has been idle the longest, so the delivery goes to them first.
+    eventually(
+        lambda: (
+            (d := courier.api.ok("GET", "/delivery/couriers/me")["current_delivery"])
+            and d["order_id"] == order_id
+            and d
+        ),
+        what="teslimat testin kuryesinde",
+    )
+    second.api.ok("PUT", "/delivery/couriers/me/availability", json={"available": True})
+    try:
+        released = courier.api.ok("POST", f"/delivery/deliveries/{order_id}/release")
+        assert (released["available"], released["current_delivery"]) == (False, None)
+        eventually(
+            lambda: (
+                customer.api.ok("GET", f"/order-history/{order_id}")["courier"]
+                == f"Kurye: {second.name}"
+                or None
+            ),
+            what="teslimat ikinci kuryeye geçti",
+        )
+        doc = customer.api.ok("GET", f"/order-history/{order_id}")
+        assert "CourierReleased" in [e["type"] for e in doc["timeline"]]
+        finish_delivery(owner, second, order_id)
+    finally:
+        second.api.put("/delivery/couriers/me/availability", json={"available": False})
+        courier.api.put("/delivery/couriers/me/availability", json={"available": True})

@@ -27,10 +27,10 @@ Browser ──► Traefik (API gateway: routing, ForwardAuth, rate limit, retry)
 | auth | Users with roles, registration, login (JWT), token verification for the gateway | Postgres |
 | consumer | Customer profiles; "verify consumer" saga step | Postgres |
 | restaurant | Restaurants and menus; cached reads | Postgres + Redis |
-| order | Orders, saga orchestrator (Create Order, Cancel Order), restaurant menu replica | Postgres |
-| kitchen | Tickets: create, approve, accept, prepare, ready | Postgres |
+| order | Orders, saga orchestrator (Create Order, Cancel Order, Decline Order), restaurant menu replica | Postgres |
+| kitchen | Tickets: create, approve, accept or decline, prepare, ready | Postgres |
 | accounting | Simulated card authorization | Postgres |
-| delivery | Couriers, availability, assignment, pickup and delivery | Postgres |
+| delivery | Couriers, availability, assignment and release, pickup and delivery | Postgres |
 | order-history | CQRS read model of all order events | MongoDB |
 
 Patterns used:
@@ -82,8 +82,8 @@ Each role lands on its own screen after signing in; screens refresh every 3 seco
 | Role | Screens |
 |---|---|
 | Customer | Restaurants → menu → cart → order; My orders (status, timeline, cancel) |
-| Restaurant | **Kitchen:** accept a new order with a ready time → start preparing → ready; history. **My restaurant:** create the restaurant or edit its menu |
-| Courier | Go available / take a break; pick up the assigned delivery (once the restaurant marks it ready) → deliver; history |
+| Restaurant | **Kitchen:** accept a new order with a ready time, or decline it with a reason → start preparing → ready; history. **My restaurant:** create the restaurant or edit its menu |
+| Courier | Go available / take a break; pick up the assigned delivery (once the restaurant marks it ready) → deliver, or release it before pickup (it goes to another courier); history |
 
 To try all three roles together, use three browser windows (or private windows) with
 ayse@example.com, kebap@example.com and zeynep.kurye@example.com. A delivery is created when the
@@ -133,8 +133,9 @@ Frontend dependencies and the Playwright browser are installed automatically on 
 make lint
 make test               # tests needing Postgres/Kafka/Mongo are skipped if the stack is down
 make up
-make test-integration   # 257 Python tests against real Postgres, Kafka and MongoDB
-make e2e                # happy path, compensation, semantic lock, CQRS, authorization + UI flow
+make test-integration   # 277 Python tests against real Postgres, Kafka and MongoDB
+make e2e                # happy path, compensation, semantic lock, decline, courier release, CQRS,
+                        # authorization + UI flow
 ```
 
 End-to-end runs create their own users and restaurant, so they can be repeated. The seed couriers

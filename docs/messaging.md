@@ -17,8 +17,8 @@ Tüm mesajlar transactional outbox ile gönderilir. Her mesajın benzersiz bir `
 | `auth.events` | `UserRegistered` | auth |
 | `restaurant.events` | `RestaurantCreated`, `MenuRevised` | restaurant |
 | `order.events` | `OrderCreated`, `OrderApproved`, `OrderRejected`, `OrderCancelled` | order |
-| `kitchen.events` | `TicketAccepted`, `TicketPreparationStarted`, `TicketReadyForPickup` | kitchen |
-| `delivery.events` | `DeliveryScheduled`, `CourierAssigned`, `DeliveryPickedUp`, `DeliveryDelivered` | delivery |
+| `kitchen.events` | `TicketAccepted`, `TicketDeclined`, `TicketPreparationStarted`, `TicketReadyForPickup` | kitchen |
+| `delivery.events` | `DeliveryScheduled`, `CourierAssigned`, `CourierReleased`, `DeliveryPickedUp`, `DeliveryDelivered` | delivery |
 | `consumer.commands` | `VerifyConsumer` | order (saga) |
 | `kitchen.commands` | `CreateTicket`, `ApproveTicket`, `RejectTicket`, `BeginCancelTicket`, `ConfirmCancelTicket` | order (saga) |
 | `accounting.commands` | `AuthorizeCard`, `ReverseAuthorization` | order (saga) |
@@ -84,8 +84,22 @@ Sadece restoran kabul etmeden önce iptal edilebilir. Kitaptaki *semantic lock* 
 
 Zaman aşımında bu saga'nın bütün komutları yeniden gönderilir. İptal müşteri isteğidir; sipariş `CANCEL_PENDING` kilidinde kalır ve katılımcı geri gelince tamamlanır.
 
+### Decline Order Saga (restoranın reddi)
+Restoran kabul etmeden önce siparişi bir nedenle reddedebilir (`POST /api/kitchen/tickets/{id}/decline`). Kitchen ticket'ı `DECLINED` yapar ve `TicketDeclined` yayınlar. Order bu event'i kendi consumer group'unda (`order-kitchen-events`) dinler ve bu sagayı başlatır:
+
+| # | Servis | İşlem | Compensation | Tür |
+|---|---|---|---|---|
+| 1 | order | Siparişi `CANCEL_PENDING` yap, ret nedenini sakla (sagayı başlatan handler yapar) | – | – |
+| 2 | accounting | `ReverseAuthorization` | – | retriable |
+| 3 | order | Siparişi `CANCELLED` yap, `OrderCancelled` (declineReason) | – | retriable |
+
+Ticket zaten `DECLINED` olduğu için hiçbir adım başarısız olamaz. Müşterinin iptaliyle yarış:
+- Müşterinin Cancel Order Saga'sı ticket'a önce ulaştıysa ticket `CANCEL_PENDING`'dir; ret **409** alır.
+- Ret önce geldiyse `BeginCancelTicket` / `ConfirmCancelTicket` `DECLINED` ticket için SUCCESS döner ("iptal edilecek bir şey yok"); müşterinin iptali `CANCELLED` ile biter. `TicketDeclined` Order'a ulaştığında sipariş `CANCEL_PENDING`/`CANCELLED` olduğu için atlanır.
+- `TicketDeclined`, `ApproveTicketReply`'dan önce gelirse (sipariş hâlâ `APPROVAL_PENDING`) handler geçici hata fırlatır; mesaj beklemeyle yeniden denenir. Bu yüzden `kitchen.events` saga cevaplarından ayrı bir consumer'dadır: bekleme cevapları bloklamaz.
+
 ### Uygulama: saga çerçevesi
-İki saga da Order servisindeki küçük bir çerçeveyle tanımlanır (`services/order/src/order_service/saga/`). Her saga bir adım listesidir; adımda ileri yönde bir komut ya da yerel işlem, geri sarmada bir compensation komutu ya da yerel işlem bulunur. Saga durumu `saga_instances` tablosunda kalıcıdır (hangi adımda, hangi cevabı bekliyor, ileri mi geri mi gidiyor).
+Üç saga da Order servisindeki küçük bir çerçeveyle tanımlanır (`services/order/src/order_service/saga/`). Her saga bir adım listesidir; adımda ileri yönde bir komut ya da yerel işlem, geri sarmada bir compensation komutu ya da yerel işlem bulunur. Saga durumu `saga_instances` tablosunda kalıcıdır (hangi adımda, hangi cevabı bekliyor, ileri mi geri mi gidiyor).
 
 - Sipariş durumu, saga durumu ve gönderilen komut aynı transaction'da yazılır (outbox).
 - Cevap gelince saga satırı kilitlenir. Beklenen cevap değilse (geç, tekrar ya da bilinmeyen saga) yok sayılır.
@@ -114,12 +128,14 @@ Ticket zaten komutun hedef durumundaysa (komut tekrar geldi) değişiklik yapıl
 | `RestaurantCreated` | restaurantId, ownerUserId, name, address, minimumOrderAmount, menu | order, kitchen, delivery |
 | `MenuRevised` | restaurantId, menu | order |
 | `OrderCreated` | orderId, consumerId, restaurantId, restaurantName, lineItems, total, deliveryAddress | delivery (teslimat adresi), order-history |
-| `OrderApproved` / `OrderRejected` / `OrderCancelled` | orderId, (reason) | order-history |
+| `OrderApproved` / `OrderRejected` / `OrderCancelled` | orderId, (reason), (declineReason: restoran reddettiyse) | order-history |
 | `TicketAccepted` | orderId, restaurantId, readyBy | delivery, order-history |
+| `TicketDeclined` | orderId, restaurantId, reason | order (Decline Order Saga) |
 | `TicketPreparationStarted` | orderId | order-history |
 | `TicketReadyForPickup` | orderId | delivery, order-history |
 | `DeliveryScheduled` | deliveryId (= orderId), orderId, restaurantId | order-history |
 | `CourierAssigned` | deliveryId, orderId, courierId, courierName | order-history |
+| `CourierReleased` | deliveryId, orderId, courierId | order-history |
 | `DeliveryPickedUp` | deliveryId, orderId, courierId | kitchen, order-history |
 | `DeliveryDelivered` | deliveryId, orderId, courierId | order-history |
 
@@ -131,7 +147,7 @@ stateDiagram-v2
     [*] --> APPROVAL_PENDING
     APPROVAL_PENDING --> APPROVED : saga başarılı
     APPROVAL_PENDING --> REJECTED : saga başarısız
-    APPROVED --> CANCEL_PENDING : cancel
+    APPROVED --> CANCEL_PENDING : cancel ya da restoran reddi
     CANCEL_PENDING --> CANCELLED : iptal onaylandı
     CANCEL_PENDING --> APPROVED : iptal reddedildi
 ```
@@ -143,6 +159,7 @@ stateDiagram-v2
     CREATE_PENDING --> AWAITING_ACCEPTANCE : ApproveTicket
     CREATE_PENDING --> CREATE_REJECTED : RejectTicket
     AWAITING_ACCEPTANCE --> ACCEPTED : restoran kabul etti
+    AWAITING_ACCEPTANCE --> DECLINED : restoran reddetti
     AWAITING_ACCEPTANCE --> CANCEL_PENDING : BeginCancelTicket
     CANCEL_PENDING --> CANCELLED : ConfirmCancelTicket
     ACCEPTED --> PREPARING
@@ -156,6 +173,7 @@ stateDiagram-v2
     [*] --> WAITING_FOR_COURIER : TicketAccepted
     WAITING_FOR_COURIER --> COURIER_ASSIGNED : müsait kurye bulundu
     COURIER_ASSIGNED --> PICKED_UP : kurye teslim aldı (ticket hazırsa)
+    COURIER_ASSIGNED --> WAITING_FOR_COURIER : kurye bıraktı (kurye molaya geçer)
     PICKED_UP --> DELIVERED : kurye teslim etti
 ```
 
@@ -169,14 +187,14 @@ Event'ler farklı topic'lerden geldiği için sırası karışabilir (örn. `Cou
 | `OrderCreated` | Onay bekliyor |
 | `OrderApproved` | Restoranın onayı bekleniyor |
 | `OrderRejected` | Reddedildi |
-| `OrderCancelled` | İptal edildi |
+| `OrderCancelled` | İptal edildi (ret nedeni varsa: Restoran reddetti) |
 | `TicketAccepted` | Restoran kabul etti (hazır olma saati) |
 | `TicketPreparationStarted` | Hazırlanıyor |
 | `TicketReadyForPickup` | Hazır, kurye alacak |
 | `DeliveryPickedUp` | Yolda |
 | `DeliveryDelivered` | Teslim edildi |
 
-Kurye bilgisi (`DeliveryScheduled`, `CourierAssigned`) hazırlıkla paralel ilerlediği için ana duruma değil, ayrı bir "kurye" alanına yazılır (örn. "Kurye bekleniyor" / "Kurye: Ali").
+Kurye bilgisi (`DeliveryScheduled`, `CourierAssigned`) hazırlıkla paralel ilerlediği için ana duruma değil, ayrı bir "kurye" alanına yazılır (örn. "Kurye bekleniyor" / "Kurye: Ali"). `CourierReleased` teslimat sırasını `$min` ile yeniden "kurye bekleniyor"a indirir; teslimat event'leri aynı topic ve anahtarla (orderId) sıralı geldiği için bırakma her zaman sonraki atamadan önce işlenir.
 
 **Uygulama (Aşama 10):** Okuma modeli MongoDB'deki `orders` koleksiyonudur (`_id` = orderId). Her kaynağın ilerlemesi ayrı bir sıra numarasıyla tutulur (`orderRank`, `ticketRank`, `deliveryRank`) ve yalnızca `$max` ile artar; durum adı ve Türkçe etiket okuma anında hesaplanır (`services/order_history/src/order_history_service/status.py`). Her event tek bir atomik `update_one` ile uygulanır; işlenen mesaj id'leri dokümanın `applied` alanında tutulur (idempotency, transaction gerekmez). Model `make rebuild-order-history` ile Kafka'daki event'lerden baştan kurulabilir.
 

@@ -1,16 +1,6 @@
-import { type Browser, expect, type Page, test } from "@playwright/test"
+import { expect, type Page, test } from "@playwright/test"
 
-import { PASSWORD, setupWorld } from "./setup"
-
-async function signIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage()
-  await page.goto("/login")
-  await page.getByTestId("email-input").fill(email)
-  await page.getByTestId("password-input").fill(PASSWORD)
-  await page.getByRole("button", { name: "Giriş yap" }).click()
-  await expect(page).not.toHaveURL(/\/login/)
-  return page
-}
+import { setupWorld, signIn } from "./setup"
 
 const status = (page: Page, label: string | RegExp) =>
   expect(

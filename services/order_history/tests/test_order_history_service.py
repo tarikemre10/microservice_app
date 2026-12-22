@@ -187,3 +187,31 @@ async def test_access_control(ctx) -> None:
     other = as_user("c-2", "customer")
     assert (await client.get(f"{BASE}/o-1", headers=other)).status_code == 404
     assert (await client.get(f"{BASE}/missing", headers=CUSTOMER)).status_code == 404
+
+
+async def test_courier_release_goes_back_to_waiting(ctx) -> None:
+    """CourierReleased lowers the delivery rank; the next CourierAssigned raises it again."""
+    client, _ = ctx
+    await consumer.handle(order_created())
+    await consumer.handle(event("OrderApproved", minute=1))
+    await consumer.handle(event("TicketAccepted", minute=2, readyBy="2026-12-21T13:00:00+00:00"))
+    await consumer.handle(event("DeliveryScheduled", minute=2))
+    await consumer.handle(event("CourierAssigned", minute=3, courierName="Ali"))
+    assert (await detail(client))["courier"] == "Kurye: Ali"
+    await consumer.handle(event("CourierReleased", minute=4, courierId="k-1"))
+    assert (await detail(client))["courier"] == "Kurye bekleniyor"
+    await consumer.handle(event("CourierAssigned", minute=5, courierName="Zeynep"))
+    body = await detail(client)
+    assert (body["courier"], body["status"]["code"]) == ("Kurye: Zeynep", "ACCEPTED")
+    assert body["timeline"][-2]["type"] == "CourierReleased"
+
+
+async def test_restaurant_decline_is_shown(ctx) -> None:
+    client, _ = ctx
+    await consumer.handle(order_created())
+    await consumer.handle(event("OrderApproved", minute=1))
+    await consumer.handle(event("OrderCancelled", minute=2, declineReason="OUT_OF_STOCK"))
+    body = await detail(client)
+    assert (body["status"]["code"], body["decline_reason"]) == ("DECLINED", "OUT_OF_STOCK")
+    listed = (await client.get(BASE, headers=CUSTOMER)).json()
+    assert listed[0]["status"]["label"] == "Restoran reddetti"

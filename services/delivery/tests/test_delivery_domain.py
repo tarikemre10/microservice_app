@@ -51,3 +51,15 @@ def test_delivery_lifecycle_on_model() -> None:
     assert delivery.deliver() and delivery.delivered_at is not None
     with pytest.raises(UnsupportedStateTransition):
         delivery.assign(courier)
+
+
+def test_release_before_pickup_only() -> None:
+    courier = Courier(id="k-1", name="Ali", available=True)
+    delivery = Delivery(state=S.WAITING_FOR_COURIER, ready_for_pickup=True)
+    delivery.assign(courier)
+    assert delivery.release()
+    assert (delivery.delivery_state, delivery.courier_id) == (S.WAITING_FOR_COURIER, None)
+    delivery.assign(courier)
+    delivery.pick_up()
+    with pytest.raises(UnsupportedStateTransition):
+        delivery.release()

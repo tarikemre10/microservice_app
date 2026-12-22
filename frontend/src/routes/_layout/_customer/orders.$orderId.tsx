@@ -154,6 +154,14 @@ function OrderDetail() {
           </AlertDescription>
         </Alert>
       )}
+      {h.decline_reason && (
+        <Alert variant="destructive">
+          <AlertTitle>{h.status.label}</AlertTitle>
+          <AlertDescription data-testid="decline-reason">
+            {reasonLabel(h.decline_reason)}. Ödeme yetkisi iade edildi.
+          </AlertDescription>
+        </Alert>
+      )}
       {cancelRejected && (
         <Alert>
           <AlertTitle>İptal edilemedi</AlertTitle>

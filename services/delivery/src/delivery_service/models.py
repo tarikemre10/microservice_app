@@ -69,6 +69,14 @@ class Delivery(Base):
             self.picked_up_at = datetime.now(UTC)
         return changed
 
+    def release(self) -> bool:
+        """The courier gives the delivery back before pickup; it waits for a courier again."""
+        changed = self._apply(DeliveryAction.RELEASE)
+        if changed:
+            self.courier_id = None
+            self.assigned_at = None
+        return changed
+
     def deliver(self) -> bool:
         changed = self._apply(DeliveryAction.DELIVER)
         if changed:

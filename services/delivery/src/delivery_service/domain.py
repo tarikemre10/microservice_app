@@ -19,6 +19,7 @@ class DeliveryAction(StrEnum):
     ASSIGN = "assign"  # available courier found
     PICK_UP = "pick_up"  # courier picked it up at the restaurant (if the ticket is ready)
     DELIVER = "deliver"  # courier delivered it to the customer
+    RELEASE = "release"  # courier gave it back before pickup
 
 
 S, A = DeliveryState, DeliveryAction
@@ -27,6 +28,7 @@ S, A = DeliveryState, DeliveryAction
 TRANSITIONS: Mapping[tuple[DeliveryState, DeliveryAction], DeliveryState] = {
     (S.WAITING_FOR_COURIER, A.ASSIGN): S.COURIER_ASSIGNED,
     (S.COURIER_ASSIGNED, A.PICK_UP): S.PICKED_UP,
+    (S.COURIER_ASSIGNED, A.RELEASE): S.WAITING_FOR_COURIER,
     (S.PICKED_UP, A.DELIVER): S.DELIVERED,
 }
 TARGET: Mapping[DeliveryAction, DeliveryState] = {a: t for (_, a), t in TRANSITIONS.items()}

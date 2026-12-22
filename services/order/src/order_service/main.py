@@ -3,7 +3,7 @@ from fd_common import create_app
 
 from order_service.api import router
 from order_service.config import settings
-from order_service.handlers import consumer
+from order_service.handlers import consumer, kitchen_consumer
 from order_service.saga import saga_manager
 from order_service.saga.timeouts import SagaTimeoutWatcher
 
@@ -26,7 +26,7 @@ async def stop_timeout_watcher(app: FastAPI) -> None:
 app = create_app(
     settings,
     routers=[router],
-    consumers=[consumer],
+    consumers=[consumer, kitchen_consumer],
     on_startup=[start_timeout_watcher],
     on_shutdown=[stop_timeout_watcher],
 )

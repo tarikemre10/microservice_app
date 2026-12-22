@@ -45,13 +45,20 @@ EVENT_STAGES: Mapping[str, tuple[str, IntEnum]] = {
     "CourierAssigned": ("deliveryRank", DeliveryStage.COURIER_ASSIGNED),
     "DeliveryPickedUp": ("deliveryRank", DeliveryStage.PICKED_UP),
     "DeliveryDelivered": ("deliveryRank", DeliveryStage.DELIVERED),
+    # The courier gave the delivery back: the rank goes down to SCHEDULED (see LOWERING_EVENTS).
+    "CourierReleased": ("deliveryRank", DeliveryStage.SCHEDULED),
 }
+
+# Events that move a rank back with `$min` instead of `$max`. Safe only because all delivery events
+# share one topic and key (orderId), so a release always arrives before the next assignment.
+LOWERING_EVENTS = frozenset({"CourierReleased"})
 
 LABELS: Mapping[str, str] = {
     "APPROVAL_PENDING": "Onay bekliyor",
     "APPROVED": "Restoranın onayı bekleniyor",
     "REJECTED": "Reddedildi",
     "CANCELLED": "İptal edildi",
+    "DECLINED": "Restoran reddetti",
     "ACCEPTED": "Restoran kabul etti",
     "PREPARING": "Hazırlanıyor",
     "READY_FOR_PICKUP": "Hazır, kurye alacak",
@@ -87,7 +94,9 @@ def display_status(view: Mapping[str, Any]) -> DisplayStatus:
     ticket = _stage(TicketStage, view.get("ticketRank"))
     delivery = _stage(DeliveryStage, view.get("deliveryRank"))
 
-    if order in ("REJECTED", "CANCELLED"):
+    if order == "CANCELLED" and view.get("declineReason"):
+        code = "DECLINED"
+    elif order in ("REJECTED", "CANCELLED"):
         code = order
     else:
         reached = [order, ticket]
