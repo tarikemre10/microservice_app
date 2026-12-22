@@ -11,7 +11,7 @@ import {
 } from "@/components/Common/QueryState"
 import { QuantityControl } from "@/components/Restaurants/QuantityControl"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+
 import { useCart } from "@/features/cart/CartProvider"
 import {
   itemCount,
@@ -87,37 +87,35 @@ function RestaurantMenu() {
       {data.menu.length === 0 ? (
         <EmptyState>Bu restoranın menüsü henüz boş.</EmptyState>
       ) : (
-        <Card>
-          <CardContent className="divide-y p-0">
-            {data.menu.map((item) => {
-              const qty =
-                cart.restaurantId === data.id ? quantityOf(cart, item.id) : 0
-              return (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-4 px-6 py-4"
-                  data-testid="menu-item"
-                >
-                  <div>
-                    <div className="font-medium">{item.name}</div>
-                    <div className="text-sm text-muted-foreground">
-                      {formatMoney(item.price)}
-                    </div>
+        <div className="grid gap-3 xl:grid-cols-2">
+          {data.menu.map((item) => {
+            const qty =
+              cart.restaurantId === data.id ? quantityOf(cart, item.id) : 0
+            return (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border bg-card p-4 sm:p-6 shadow-xs transition-colors hover:border-primary/40"
+                data-testid="menu-item"
+              >
+                <div>
+                  <div className="font-semibold wrap-anywhere">{item.name}</div>
+                  <div className="mt-1 font-semibold text-primary">
+                    {formatMoney(item.price)}
                   </div>
-                  <QuantityControl
-                    label={item.name}
-                    quantity={qty}
-                    canAdd={qty < MAX_QUANTITY}
-                    onAdd={() => add(item)}
-                    onRemove={() =>
-                      dispatch({ type: "decrement", menuItemId: item.id })
-                    }
-                  />
                 </div>
-              )
-            })}
-          </CardContent>
-        </Card>
+                <QuantityControl
+                  label={item.name}
+                  quantity={qty}
+                  canAdd={qty < MAX_QUANTITY}
+                  onAdd={() => add(item)}
+                  onRemove={() =>
+                    dispatch({ type: "decrement", menuItemId: item.id })
+                  }
+                />
+              </div>
+            )
+          })}
+        </div>
       )}
     </div>
   )

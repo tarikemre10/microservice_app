@@ -36,7 +36,15 @@ export function TicketCard({ ticket }: { ticket: TicketOut }) {
   const readyBy = readyByFromTime(readyTime, new Date())
 
   return (
-    <Card data-testid="ticket-card" data-state={ticket.state}>
+    <Card
+      className={
+        ticket.state === "AWAITING_ACCEPTANCE"
+          ? "border-t-4 border-t-amber-500"
+          : "border-t-4 border-t-emerald-600"
+      }
+      data-testid="ticket-card"
+      data-state={ticket.state}
+    >
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <div>
           <CardTitle>Sipariş {ticket.order_id.slice(0, 8)}</CardTitle>
@@ -50,7 +58,7 @@ export function TicketCard({ ticket }: { ticket: TicketOut }) {
         />
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <ul className="text-sm">
+        <ul className="space-y-2 rounded-xl bg-muted p-4 text-sm">
           {ticket.line_items.map((l) => (
             <li key={l.menu_item_id}>
               <span className="font-semibold tabular-nums">{l.quantity} ×</span>{" "}

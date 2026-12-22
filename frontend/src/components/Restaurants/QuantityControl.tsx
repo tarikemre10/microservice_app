@@ -20,7 +20,7 @@ export function QuantityControl({
       <Button
         variant="outline"
         size="icon"
-        className="size-8"
+        className="size-9 rounded-full"
         onClick={onRemove}
         disabled={quantity === 0}
         aria-label={`${label}: bir azalt`}
@@ -31,9 +31,8 @@ export function QuantityControl({
         {quantity}
       </span>
       <Button
-        variant="outline"
         size="icon"
-        className="size-8"
+        className="size-9 rounded-full"
         onClick={onAdd}
         disabled={!canAdd}
         aria-label={`${label}: bir ekle`}

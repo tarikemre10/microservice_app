@@ -223,12 +223,12 @@ function OrderDetail() {
           </CardHeader>
           <CardContent>
             <ol
-              className="relative flex flex-col gap-4 border-l pl-5"
+              className="relative ml-1 flex flex-col gap-5 border-l-2 pl-5"
               data-testid="timeline"
             >
               {h.timeline.map((e) => (
                 <li key={`${e.type}-${e.at}`} className="relative">
-                  <span className="absolute -left-[26px] top-1.5 size-2.5 rounded-full bg-primary" />
+                  <span className="absolute -left-[26px] top-1.5 size-2.5 rounded-full bg-primary ring-4 ring-accent" />
                   <div className="font-medium">{eventLabel(e.type)}</div>
                   <div className="text-xs text-muted-foreground">
                     {formatTime(e.at)}

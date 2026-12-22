@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { Bike } from "lucide-react"
+import { Bike, ClipboardList } from "lucide-react"
 
 import { orderHistoryApi } from "@/api/orderHistory"
 import { PageHeader } from "@/components/Common/PageHeader"
@@ -40,7 +40,7 @@ function Orders() {
       ) : error ? (
         <ErrorAlert error={error} />
       ) : data.length === 0 ? (
-        <EmptyState>
+        <EmptyState icon={ClipboardList}>
           Henüz siparişiniz yok.{" "}
           <Link
             to="/restaurants"
@@ -62,7 +62,7 @@ function Orders() {
               <Card className="transition-colors hover:border-primary">
                 <CardContent className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex flex-col gap-1">
-                    <span className="font-medium">
+                    <span className="text-lg font-semibold wrap-anywhere">
                       {o.restaurant_name ?? "Restoran"}
                     </span>
                     <span className="text-sm text-muted-foreground">
@@ -74,7 +74,7 @@ function Orders() {
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     {o.courier && (
                       <span className="flex items-center gap-1 text-sm text-muted-foreground">
                         <Bike className="size-4" /> {o.courier}

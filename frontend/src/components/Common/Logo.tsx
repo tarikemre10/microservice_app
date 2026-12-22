@@ -21,11 +21,11 @@ export function Logo({
         className,
       )}
     >
-      <UtensilsCrossed className="size-5 shrink-0" />
+      <UtensilsCrossed className="size-9 shrink-0 bg-[#cd431d] text-white rounded-xl p-2" />
       {variant !== "icon" && (
         <span
           className={cn(
-            "text-foreground text-lg",
+            "text-foreground text-xl font-bold tracking-tight",
             variant === "responsive" && "group-data-[collapsible=icon]:hidden",
           )}
         >

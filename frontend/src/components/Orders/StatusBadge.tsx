@@ -24,7 +24,7 @@ export function StatusBadge({
       data-testid={testId}
       data-status={status.code}
       className={cn(
-        "border-transparent",
+        "border-transparent rounded-full py-1 px-3 font-semibold whitespace-normal before:size-1.5 before:rounded-full before:bg-current before:shrink-0",
         TONES[status.tone ?? statusTone(status.code)],
       )}
     >

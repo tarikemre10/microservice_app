@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-310 -270 620 540" fill="none">
+  <defs>
+    <g id="leaf">
+      <path d="M0 0Q-38-29 1-66Q38-27 0 0" fill="#46a267"/>
+      <path d="M0 0Q-10-33 1-66Q38-27 0 0" fill="#197052"/>
+      <path d="M-1 6Q-7-17 0-49" stroke="#164b3e" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="salami">
+      <circle r="26" fill="#ac3823"/>
+      <circle cy="-3" r="24" fill="#ee5634"/>
+      <path d="M-16-9q3-8 12-9" stroke="#ff9364" stroke-width="4" stroke-linecap="round"/>
+      <path d="M-8 4h1M8-10h2M9 10h1" stroke="#c63223" stroke-width="6" stroke-linecap="round"/>
+    </g>
+    <g id="olive">
+      <circle r="10" stroke="#322e2c" stroke-width="8"/>
+      <path d="M-10 0q1-8 9-10" stroke="#7a6657" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="slice">
+      <path d="M0 0L-83-200Q-94-222-65-229Q0-250 65-229Q94-222 83-200Z" fill="#ae4c22"/>
+      <path d="M0-5L-83-206Q-90-226-65-232Q0-253 65-232Q90-226 83-206Z" fill="#ed9436"/>
+      <path d="M-66-219Q-20-237 30-229" stroke="#ffbe61" stroke-width="10" stroke-linecap="round"/>
+      <path d="M0-5L-78-193Q-74-209-41-208Q-10-222 19-210Q65-213 78-193Z" fill="#db4323"/>
+      <path d="M0-5L-73-183Q-73-201-36-199Q-4-213 16-201Q61-208 72-182Z" fill="#ffd36c"/>
+      <path d="M-56-171Q-48-200-18-185T21-143Q12-115-19-128T-56-171M-12-70Q-18-88 9-97T10-58Q0-44-12-70" fill="#ffedaf"/>
+      <path d="M-29-108l6 4m46-70 9-2m12-48 8 1m-95 17 4-1m16 58 3 2M6-50l1-4" stroke="#c3692e" stroke-width="5" stroke-linecap="round"/>
+      <use href="#salami" x="-17" y="-158"/>
+      <use href="#olive" x="30" y="-125"/>
+    </g>
+    <path id="spark" d="M0-30Q3-3 23 0Q3 3 0 30Q-3 3-23 0Q-3-3 0-30" fill="#ffdb82"/>
+  </defs>
+  <g transform="translate(-30 10) rotate(-12)">
+    <circle cy="10" r="251" fill="#122c26" opacity=".28"/>
+    <circle r="251" fill="#fff7de"/>
+    <circle r="239" stroke="#ffddaa" stroke-width="4"/>
+    <use href="#slice"/>
+    <use href="#slice" transform="rotate(45)"/>
+    <use href="#slice" transform="rotate(135)"/>
+    <use href="#slice" transform="rotate(180)"/>
+    <use href="#slice" transform="rotate(225)"/>
+    <use href="#slice" transform="rotate(270)"/>
+    <use href="#slice" transform="rotate(315)"/>
+    <g transform="translate(73 0)">
+      <use href="#slice" transform="rotate(90)"/>
+      <use href="#leaf" transform="translate(119 8) rotate(122) scale(.8)"/>
+      <use href="#salami" transform="translate(77 -4) scale(.68)"/>
+    </g>
+    <use href="#salami" transform="translate(10 84) scale(.8)"/>
+    <use href="#salami" transform="translate(-87 -53) scale(.85)"/>
+    <use href="#leaf" transform="translate(-25 -57) rotate(-20)"/>
+    <use href="#leaf" transform="translate(-26 -59) rotate(36) scale(.7)"/>
+    <use href="#leaf" transform="translate(122 -113) rotate(24)"/>
+    <use href="#leaf" transform="translate(57 112) rotate(164)"/>
+    <use href="#leaf" transform="translate(-117 45) rotate(236)"/>
+    <use href="#leaf" transform="translate(-117 45) rotate(295) scale(.7)"/>
+    <use href="#olive" x="-48" y="52"/>
+    <use href="#olive" x="56" y="-42"/>
+  </g>
+  <use href="#spark" x="210" y="-189"/>
+  <use href="#spark" transform="translate(-250 -195) scale(.62)"/>
+  <use href="#spark" x="236" y="128"/>
+  <use href="#leaf" transform="translate(180 220) rotate(58)"/>
+  <use href="#leaf" transform="translate(181 220) rotate(106) scale(.78)"/>
+</svg>

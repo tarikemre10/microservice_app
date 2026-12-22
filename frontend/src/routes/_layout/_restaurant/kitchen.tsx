@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
+import { ChefHat } from "lucide-react"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
 
@@ -48,7 +49,7 @@ function Kitchen() {
       <PageHeader title="Mutfak" description={restaurant.data?.name} />
       {hasRestaurant ? (
         <Tabs defaultValue="active">
-          <TabsList>
+          <TabsList className="mb-4 h-11 bg-card border p-1 [&_button]:px-5 [&_button[data-state=active]]:bg-accent [&_button[data-state=active]]:text-accent-foreground">
             <TabsTrigger value="active">Aktif</TabsTrigger>
             <TabsTrigger value="history">Geçmiş</TabsTrigger>
           </TabsList>
@@ -60,7 +61,7 @@ function Kitchen() {
           </TabsContent>
         </Tabs>
       ) : (
-        <EmptyState>
+        <EmptyState icon={ChefHat}>
           Henüz restoranınız yok.{" "}
           <Link
             to="/my-restaurant"
@@ -106,16 +107,34 @@ function ActiveTickets() {
   if (isPending) return <ListSkeleton />
   if (error) return <ErrorAlert error={error} />
   if (data.length === 0)
-    return <EmptyState>Şu an bekleyen sipariş yok.</EmptyState>
+    return <EmptyState icon={ChefHat}>Şu an bekleyen sipariş yok.</EmptyState>
 
   const sorted = [...data].sort(
     (a, b) => ACTIVE_ORDER.indexOf(a.state) - ACTIVE_ORDER.indexOf(b.state),
   )
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      {sorted.map((t) => (
-        <TicketCard key={t.id} ticket={t} />
-      ))}
+    <div className="space-y-5">
+      <div className="flex flex-wrap gap-2">
+        {ACTIVE_ORDER.map((state) => {
+          const count = data.filter((ticket) => ticket.state === state).length
+          return (
+            count > 0 && (
+              <span
+                key={state}
+                className="rounded-xl bg-card border py-2 px-3 text-sm"
+              >
+                {ticketBadge(state).label}{" "}
+                <strong className="ml-2 tabular-nums">{count}</strong>
+              </span>
+            )
+          )
+        })}
+      </div>
+      <div className="grid gap-5 xl:grid-cols-2">
+        {sorted.map((t) => (
+          <TicketCard key={t.id} ticket={t} />
+        ))}
+      </div>
     </div>
   )
 }
@@ -130,7 +149,7 @@ function TicketHistory() {
   if (isPending) return <ListSkeleton />
   if (error) return <ErrorAlert error={error} />
   if (data.length === 0)
-    return <EmptyState>Henüz tamamlanan sipariş yok.</EmptyState>
+    return <EmptyState icon={ChefHat}>Henüz tamamlanan sipariş yok.</EmptyState>
 
   return (
     <div className="grid gap-3">

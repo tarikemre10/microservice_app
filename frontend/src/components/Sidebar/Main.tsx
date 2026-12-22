@@ -36,7 +36,7 @@ export function Main({ items }: MainProps) {
   return (
     <SidebarGroup>
       <SidebarGroupContent>
-        <SidebarMenu>
+        <SidebarMenu className="gap-2">
           {items.map((item) => {
             const isActive =
               currentPath === item.path ||
@@ -45,6 +45,7 @@ export function Main({ items }: MainProps) {
             return (
               <SidebarMenuItem key={item.title}>
                 <SidebarMenuButton
+                  className="rounded-xl px-4"
                   tooltip={item.title}
                   isActive={isActive}
                   asChild
@@ -55,7 +56,9 @@ export function Main({ items }: MainProps) {
                   </RouterLink>
                 </SidebarMenuButton>
                 {item.badge ? (
-                  <SidebarMenuBadge>{item.badge}</SidebarMenuBadge>
+                  <SidebarMenuBadge className="top-3! rounded-full bg-primary text-primary-foreground">
+                    {item.badge}
+                  </SidebarMenuBadge>
                 ) : null}
               </SidebarMenuItem>
             )

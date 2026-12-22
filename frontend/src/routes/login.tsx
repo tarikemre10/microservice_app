@@ -55,7 +55,12 @@ function Login() {
           onSubmit={form.handleSubmit(onSubmit)}
           className="flex flex-col gap-6"
         >
-          <h1 className="text-2xl font-bold text-center">Giriş yap</h1>
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">Giriş yap</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Siparişlerine devam etmek için giriş yap.
+            </p>
+          </div>
           <div className="grid gap-4">
             <FormField
               control={form.control}

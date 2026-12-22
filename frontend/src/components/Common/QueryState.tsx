@@ -1,4 +1,4 @@
-import { AlertCircle } from "lucide-react"
+import { AlertCircle, type LucideIcon, Utensils } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -25,9 +25,16 @@ export function ErrorAlert({ error }: { error: unknown }) {
   )
 }
 
-export function EmptyState({ children }: { children: React.ReactNode }) {
+export function EmptyState({
+  children,
+  icon: Icon = Utensils,
+}: {
+  children: React.ReactNode
+  icon?: LucideIcon
+}) {
   return (
-    <div className="rounded-lg border border-dashed p-10 text-center text-muted-foreground">
+    <div className="rounded-2xl border bg-card py-14 px-6 text-center text-muted-foreground">
+      <Icon className="mx-auto mb-4 size-14 rounded-full bg-accent p-4 text-accent-foreground" />
       {children}
     </div>
   )

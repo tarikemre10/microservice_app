@@ -84,7 +84,12 @@ function SignUp() {
           onSubmit={form.handleSubmit(onSubmit)}
           className="flex flex-col gap-6"
         >
-          <h1 className="text-2xl font-bold text-center">Hesap oluştur</h1>
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">Hesap oluştur</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Bilgilerini gir ve hesabın için bir rol seç.
+            </p>
+          </div>
           <div className="grid gap-4">
             <FormField
               control={form.control}

@@ -65,7 +65,7 @@ function MyRestaurant() {
         title="Restoranım"
         description={
           existing
-            ? "Restoran bilgileri sabittir; menüyü buradan düzenleyebilirsiniz."
+            ? "Menüye ürün ekleyebilir, ürün adlarını ve fiyatları değiştirebilirsiniz."
             : "Sipariş alabilmek için önce restoranınızı ve menünüzü oluşturun."
         }
       />

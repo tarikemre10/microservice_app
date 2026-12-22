@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
-import { Clock, Loader2, MapPin, Store } from "lucide-react"
+import { Bike, Clock, Loader2, MapPin, Store } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
@@ -84,9 +84,7 @@ function Courier() {
         action={
           <div className="flex items-center gap-3">
             <span
-              className={
-                courier.available ? "text-emerald-600" : "text-muted-foreground"
-              }
+              className={`flex items-center gap-2 text-sm font-semibold before:size-2 before:rounded-full before:bg-current ${courier.available ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}
               data-testid="availability"
             >
               {courier.available ? "Müsait" : "Müsait değil"}
@@ -116,7 +114,7 @@ function Courier() {
           onRelease={() => action.mutate(() => deliveryApi.release(current.id))}
         />
       ) : (
-        <EmptyState>
+        <EmptyState icon={Bike}>
           <span data-testid="no-delivery">
             {courier.available
               ? "Yeni teslimat bekleniyor… Atandığında burada görünecek."
@@ -166,7 +164,11 @@ function CurrentDelivery({
 }) {
   const [confirmRelease, setConfirmRelease] = useState(false)
   return (
-    <Card data-testid="current-delivery" data-state={delivery.state}>
+    <Card
+      className="border-t-4 border-t-emerald-600"
+      data-testid="current-delivery"
+      data-state={delivery.state}
+    >
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <CardTitle>Aktif teslimat · {delivery.order_id.slice(0, 8)}</CardTitle>
         <StatusBadge

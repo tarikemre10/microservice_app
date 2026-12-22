@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation } from "@tanstack/react-query"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
-import { Trash2 } from "lucide-react"
+import { ShoppingBasket, Trash2 } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 
@@ -89,7 +89,7 @@ function CartPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader title="Sepet" />
-        <EmptyState>
+        <EmptyState icon={ShoppingBasket}>
           Sepetiniz boş.{" "}
           <Link
             to="/restaurants"
@@ -124,17 +124,17 @@ function CartPage() {
           </Button>
         }
       />
-      <div className="grid items-start gap-6 lg:grid-cols-[1fr_380px]">
-        <Card>
+      <div className="grid items-start gap-6 xl:grid-cols-[1fr_380px]">
+        <Card className="pt-0">
           <CardContent className="divide-y p-0">
             {cart.lines.map((line) => (
               <div
                 key={line.menuItemId}
-                className="flex items-center justify-between gap-4 px-6 py-4"
+                className="flex items-center justify-between gap-2 px-4 sm:px-6 py-5"
                 data-testid="cart-line"
               >
                 <div>
-                  <div className="font-medium">{line.name}</div>
+                  <div className="font-semibold wrap-anywhere">{line.name}</div>
                   <div className="text-sm text-muted-foreground">
                     {formatMoney(line.price)} × {line.quantity} ={" "}
                     {formatCents(toCents(line.price) * line.quantity)}
@@ -165,7 +165,7 @@ function CartPage() {
                 />
               </div>
             ))}
-            <div className="flex justify-between px-6 py-4 font-semibold">
+            <div className="flex justify-between mx-4 mt-2 rounded-xl bg-muted px-4 py-4 text-lg font-bold">
               <span>Toplam</span>
               <span data-testid="cart-total">
                 {formatCents(totalCents(cart))}
