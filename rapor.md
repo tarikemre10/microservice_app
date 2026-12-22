@@ -310,6 +310,17 @@ Rapor ve video için 20 diyagram çizildi: use case, analiz domain modeli, servi
 | K175 | Kapakta ad, öğrenci no, ders sorumlusu ve kaynak kod bağlantısı **yer tutucu** (`[Ad Soyad]` vb.); Word'de doldurulacak. | Bilgileri rapora gömmek | Kullanıcının tercihi; kişisel bilgiler koda girmedi. |
 | K176 | Rapor `report/generator/` altındaki docx-js betiğiyle üretilir (`build.js`); PDF, LibreOffice'le içindekiler tablosu güncellenerek alınır (`topdf.py`). | Elle Word'de yazmak | Diyagram ya da metin değişince rapor yeniden üretilebilir. Yer tutucular doldurulduktan sonraki düzenlemeler Word'de yapılmalı (betik yeniden çalışırsa üzerine yazar). |
 
+### 1.23 Aşama 20 – Video senaryosu
+
+En fazla 5 dakikalık videonun senaryosu yazıldı: `report/video_senaryosu.md`. Dosyada kayıt öncesi hazırlık, dokuz sahne, her sahnenin anlatım metni ve tıklanacak adımlar var. Senaryo Playwright ile arayüz üzerinden baştan sona prova edildi; bütün sahneler geçti ve aksiyonlar kesintisiz 66 sn sürdü.
+
+| # | Karar | Alternatif | Gerekçe |
+|---|---|---|---|
+| K177 | Video, ekran kaydı ve canlı Türkçe anlatım olarak çekilir: önce component diyagramı üzerinden mimari, sonra canlı demo. | Slayt ve ayrı demo; yalnız demo | Kullanıcının tercihi. Ödev hem mimarinin anlatılmasını hem sistemin çalışırken gösterilmesini istiyor. |
+| K178 | Demo üç rol yan yana (müşteri, restoran, kurye pencereleri) yapılır; Zeynep molaya alınır, teslimatlar Ali'ye gider. | Rolleri sırayla göstermek | Saga ve olayların etkisi tek bakışta görülür; atanacak kurye önceden bellidir. |
+| K179 | Gösterilen senaryolar: mutlu yol, kart reddi (telafi), iptal (semantik kilit), restoranın reddi, accounting kapalıyken sipariş (dayanıklılık), Jaeger ve Grafana. Kurye bırakma, DLQ, ölçekleme ve 429 videoya girmedi. | §3.6'daki her maddeyi göstermek | 5 dakika sınırı; seçilenler sagaları, asenkron iletişimi ve gözlemlenebilirliği kapsıyor. Diğerleri raporda anlatılıyor. |
+| K180 | Kayıttan önce `make clean && make up && make seed` ile temiz veri kullanılır. | Mevcut veriyle çekmek | Provalardan kalan siparişler müşteri geçmişinde görünmesin. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -364,6 +375,7 @@ Rapor ve video için 20 diyagram çizildi: use case, analiz domain modeli, servi
 | S46 | 17 | Outbox/consumer sequence'ında hata dalı (yeniden deneme / DLQ) offset commit'inden sonra çizilmişti; kodda (`_run`) commit, işleme bittikten sonra yapılır. | Sıra düzeltildi: işle → (gerekirse DLQ ya da bekle) → offset commit. |
 | S47 | 18–19 | İlk sürüm 24 sayfaydı; büyük diyagramların önünde ve bölüm sonlarında boş alanlar vardı. | Kitchen tasarımı ve Cancel sequence'ı metinde dosya adıyla anıldı; diyagramlar küçültüldü; bölümler (1. hariç) yeni sayfadan başlamıyor. Sonuç 20 sayfa. Başlıklarda "sonrakiyle birlikte tut" kapatılınca boşluk kapanıyor ama sayfa sonunda yalnız başlık kalıyordu; açık bırakıldı. |
 | S48 | 18–19 | LibreOffice'le alınan PDF'te içindekiler tablosunda sayfa numaraları yoktu (alanlar Word'de açılışta güncelleniyor, LibreOffice'te güncellenmiyor). | `topdf.py`: belge LibreOffice'te (UNO) açılır, dizinler ve alanlar güncellenir, sonra PDF alınır. |
+| S49 | 20 | Video provasında accounting durdurulup `docker compose start accounting` ile açılınca sipariş "Reddedildi (SAGA_TIMEOUT)" oldu: Compose bağımlılık olan `kafka-init`'i yeniden çalıştırdığı için servis ~35 sn sonra geldi ve 30 sn'lik saga zaman aşımı doldu. | Servis `docker compose up -d --no-deps accounting` ile açılıyor (~5 sn); kesinti 15 sn'nin altında tutulunca sipariş ~20 sn'de onaylandı. Senaryoya uyarı olarak yazıldı. Davranış doğru (S24); sorun yalnızca demo komutundaydı. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -473,6 +485,7 @@ Rapor ve video için 20 diyagram çizildi: use case, analiz domain modeli, servi
 - *Arayüz:* polling yerine Server-Sent Events (mutfak ve kurye ekranları); sipariş geçmişinde sayfalama (şu an son 50 sipariş).
 
 ### 3.6 Video için gösterilecekler
+Seçilen sahneler ve anlatım metni: `report/video_senaryosu.md` (K179).
 - `make up` ile tek komutla ayağa kalkış; Traefik panelinde servislerin otomatik keşfi.
 - Mutlu yol: sipariş → saga adımları (Kafka UI'da mesajlar) → onay.
 - Kart reddi → compensation.

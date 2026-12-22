@@ -70,7 +70,7 @@ Konu: Restoran paket servis sistemi · Kaynak: kitaptaki FTGO örneği (*Microse
 - [x] **17. UML diyagramları:** Use case, analiz domain modeli, tasarım sınıf/aggregate diyagramları, durum makineleri, saga sequence, bileşen ve deployment diyagramları (PlantUML → PNG).
 - [x] **18. Rapor I (.docx):** Konu tanımı, senaryolar, işlevsel olmayan gereksinimler, analiz modeli.
 - [x] **19. Rapor II (.docx):** Tasarım modeli, mimari tasarım (bileşenler, desenler, gerekçeler), değerlendirme ve iyileştirme önerileri.
-- [ ] **20. Video senaryosu:** En fazla 5 dakikalık anlatım metni ve demo adımları. Kayıttan önce son prova.
+- [x] **20. Video senaryosu:** En fazla 5 dakikalık anlatım metni ve demo adımları. Kayıttan önce son prova.
 
 ## Takvim (hedef)
 
