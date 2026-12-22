@@ -1,0 +1,68 @@
+@startuml design-order-history
+!include style.iuml
+title Order History Service – CQRS Read Model (MongoDB)
+
+class "orders document" as View <<MongoDB view>> {
+  _id: orderId
+  consumerId
+  restaurantId
+  restaurantName
+  lineItems[]
+  total
+  deliveryAddress
+  createdAt / updatedAt
+  {field} orderRank: OrderStage  ($max)
+  {field} ticketRank: TicketStage  ($max)
+  {field} deliveryRank: DeliveryStage  ($max, $min on release)
+  rejectionReason?
+  declineReason?
+  readyBy?
+  courierName?
+  timeline[]: {type, at}
+  applied[]: messageId
+}
+class ProjectionConsumer <<order-history group>> {
+  topics: order.events, kitchen.events,
+          delivery.events
+  --
+  apply_event(orders, event): bool
+}
+class "status" as St <<module>> {
+  EVENT_STAGES
+  LOWERING_EVENTS
+  display_status(view): DisplayStatus
+}
+class "OrderHistoryService" as Svc <<service>> {
+  find_history(consumer_id, limit, offset)
+  get_details(consumer_id, order_id)
+}
+enum OrderStage {
+  APPROVAL_PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+enum TicketStage {
+  ACCEPTED
+  PREPARING
+  READY_FOR_PICKUP
+}
+enum DeliveryStage {
+  SCHEDULED
+  COURIER_ASSIGNED
+  PICKED_UP
+  DELIVERED
+}
+
+ProjectionConsumer ..> View : one atomic update_one\nper event (upsert)
+ProjectionConsumer ..> St
+Svc ..> View : query
+Svc ..> St : status computed on read
+View --> OrderStage
+View --> TicketStage
+View --> DeliveryStage
+note bottom of View
+  Idempotent: the update filters on applied != messageId.
+  Rebuildable from Kafka: make rebuild-order-history
+end note
+@enduml

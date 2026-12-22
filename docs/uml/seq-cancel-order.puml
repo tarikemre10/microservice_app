@@ -1,0 +1,32 @@
+@startuml seq-cancel-order
+!include style.iuml
+title Cancel Order Saga (semantic lock)
+autonumber
+hide footbox
+
+actor Customer
+participant "Order\n(orchestrator)" as O
+participant Kitchen as K
+participant Accounting as A
+
+Customer -> O : POST /api/orders/{id}/cancel
+O -> O : Order APPROVED → CANCEL_PENDING\n(lock), saga RUNNING
+O --> Customer : 202 Accepted
+O ->> K : BeginCancelTicket
+note right of K : pivot transaction
+
+alt ticket AWAITING_ACCEPTANCE
+  K -> K : Ticket CANCEL_PENDING\n(restaurant cannot accept)
+  K -->> O : SUCCESS
+  O ->> A : ReverseAuthorization
+  A -> A : Payment REVERSED
+  A -->> O : SUCCESS
+  O ->> K : ConfirmCancelTicket
+  K -> K : Ticket CANCELLED
+  K -->> O : SUCCESS
+  O -> O : Order CANCELLED,\nOrderCancelled, saga COMPLETED
+else ticket already ACCEPTED
+  K -->> O : FAILURE (TICKET_ALREADY_ACCEPTED)
+  O -> O : undo_cancel: Order APPROVED,\ncancel_rejection_reason, saga COMPENSATED
+end
+@enduml

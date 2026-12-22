@@ -1,0 +1,21 @@
+@startuml state-ticket
+!include style.iuml
+title Ticket – State Machine
+hide empty description
+
+[*] --> CREATE_PENDING : CreateTicket
+CREATE_PENDING --> AWAITING_ACCEPTANCE : ApproveTicket
+CREATE_PENDING --> CREATE_REJECTED : RejectTicket
+AWAITING_ACCEPTANCE --> ACCEPTED : accept (restaurant)
+AWAITING_ACCEPTANCE --> DECLINED : decline(reason) (restaurant)
+AWAITING_ACCEPTANCE --> CANCEL_PENDING : BeginCancelTicket
+CANCEL_PENDING --> CANCELLED : ConfirmCancelTicket
+ACCEPTED --> PREPARING : start_preparing
+PREPARING --> READY_FOR_PICKUP : mark_ready
+READY_FOR_PICKUP --> PICKED_UP : DeliveryPickedUp
+CREATE_REJECTED --> [*]
+CANCELLED --> [*]
+DECLINED --> [*]
+PICKED_UP --> [*]
+note right of CANCEL_PENDING : semantic lock:\naccept / decline → 409
+@enduml

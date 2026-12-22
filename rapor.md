@@ -284,6 +284,20 @@ Sistemde geri dönüş yolu yalnızca müşterinin iptaliydi: restoran siparişi
 | K165 | Order History'de `CourierReleased`, teslimat sırasını `$max` yerine **`$min`** ile "kurye bekleniyor"a indirir; sonraki `CourierAssigned` yeniden yükseltir. | Sırayı hiç geri almamak; event sayacı tutmak | Sıra numaraları geç gelen event'lere karşı yalnızca artıyordu (K106). Geri alma güvenli çünkü teslimat event'leri aynı topic ve anahtarla (orderId) sıralı gelir: bırakma, sonraki atamadan önce işlenir. |
 | K166 | Arayüzde ret nedeni ve bırakma onayı kart içinde açılan düğmelerle sorulur (dialog yok); restoran geçmişinde ret nedeni, müşteri detayında "Restoran reddetti: … Ödeme yetkisi iade edildi." görünür. | Modal dialog | Daha az bileşen, test etmesi kolay; mevcut ekranlarla aynı görünüm. |
 
+
+### 1.21 Aşama 17 – UML diyagramları
+
+Rapor ve video için 20 diyagram çizildi: use case, analiz domain modeli, servis bazında tasarım sınıf diyagramları, ortak kütüphane (chassis), dört durum makinesi, beş sequence, bileşen ve deployment. Kaynaklar `docs/uml/*.puml`, çıktılar `docs/uml/png/` (`make uml`).
+
+| # | Karar | Alternatif | Gerekçe |
+|---|---|---|---|
+| K167 | Diyagramlar **PlantUML** ile, **Docker** imajıyla (`plantuml/plantuml:1.2025.10`, sürüm sabit) üretilir: `make uml`. | Mermaid; draw.io gibi elle çizim; yerel PlantUML jar + Graphviz | Metin tabanlı kaynak git'te diff'lenir ve kodla birlikte güncellenir. Docker imajı Graphviz'i içerdiği için kurulum gerekmez; sürüm sabit olduğu için çıktı her makinede aynıdır. Mermaid Word'e doğrudan girmez ve sınıf/deployment diyagramlarında sınırlı. |
+| K168 | Diyagram metinleri **tamamen İngilizce**, adlar koddaki gibi (`Order.begin_decline`, `TicketDeclined`, `CANCEL_PENDING`). | Türkçe ya da karışık | Diyagram ile kod birebir eşleşir; okuyucu bir adı kodda aratabilir. Rapor metni Türkçe kalır. |
+| K169 | Tasarım modeli **servis başına bir sınıf diyagramı** (küçük olan restaurant/consumer/auth tek diyagramda); her biri aggregate, alanlar, durum enum'u, servis fonksiyonları ve replica tablolarını gösterir. | Tüm servisleri içeren tek büyük diyagram | Database per service gereği servisler arasında sınıf ilişkisi yoktur; tek diyagram A4'te okunmaz. Servisler arası ilişki bileşen diyagramında ve sequence'larda gösterilir. |
+| K170 | `docs/` içindeki Mermaid blokları kaldırıldı, yerine PNG'ler bağlandı. | İkisini birlikte tutmak | Tek kaynak: aynı diyagramın iki kopyası zamanla birbirinden kopar (örn. 16b'deki yeni durumlar). |
+| K171 | Ortak görünüm `docs/uml/style.iuml` (font DejaVu Sans, 150 dpi, gölgesiz, açık renkler) her diyagrama `!include` edilir. | Diyagram başına ayar | Rapor sayfalarında tutarlı görünüm; 150 dpi Word'de A4 genişliğinde net basılır. |
+| K172 | Bileşen diyagramında servisler tek paket olarak gösterilir; rotalar oklar yerine notta yazılır. | Her servisten Postgres/Kafka'ya ayrı ok | İlk çizimde 8 servis × (Traefik, Kafka, Postgres) okları okunmaz hâle geldi; ayrıntı zaten servis tablosunda ve sequence'larda var. |
+
 ---
 
 ## 2. Karşılaşılan sorunlar ve çözümleri
@@ -332,6 +346,10 @@ Sistemde geri dönüş yolu yalnızca müşterinin iptaliydi: restoran siparişi
 | S40 | 16 | Temiz klonda `make e2e-ui` (ve `make test`, `make lint`) `ERR_MODULE_NOT_FOUND` ile düştü: `frontend/node_modules` yoktu, CI'da ise ayrı bir `npm ci` adımı olduğu için fark edilmemişti. | K158. Doğrulandı: klonda `node_modules` silinip `make lint` ilk seferde `npm ci` çalıştırdı, ikinci seferde çalıştırmadı. |
 | S41 | 16 | Klon testinden sonra yığın ana klasörden kaldırılınca bütün servisler `password authentication failed` ile yeniden başladı: volume'lar klonun `.env` şifreleriyle kurulmuştu. Postgres ve Mongo kullanıcıları yalnızca ilk açılışta oluşturulur; `.env` silinip yeniden üretilirse aynı durum oluşur. | `make clean && make up`. README'nin "Troubleshooting" bölümüne yazıldı. Şifreleri her açılışta güncellemek iyileştirme önerisi olarak bırakıldı. |
 | S42 | 16b | Yeni Playwright testi tek başına geçerken tüm paketle birlikte çalışınca kurye girişinde `/login` sayfasında kaldı. Gateway'deki giriş sınırı (dakikada 10, `fd-login-ratelimit`) aşılıyordu: her `setupWorld` yaklaşık 5 API girişi yapıyor, arayüz girişleri de bunlara ekleniyor. API yardımcısı 429'da bekliyordu, arayüz formu ise beklemiyordu. | `signIn` `e2e/setup.ts`'e taşındı; iki spec de bunu kullanıyor. Giriş yanıtı 429 olursa `Retry-After` kadar bekleyip formu yeniden gönderiyor. Doğrulandı: arayüz paketi üç kez üst üste 3/3 geçti. |
+| S43 | 17 | `Order` tasarım diyagramında "Restaurant replica (from restaurant.events)" paketi iç içe iki pakete bölündü ("events)" adlı boş bir paket çıktı). PlantUML paket adındaki noktayı ad alanı ayırıcısı sayıyor. | Ortak stil dosyasına `set separator none` eklendi. |
+| S44 | 17 | Accounting diyagramında `order_id: str (PK)` alanı metotlar bölümüne düştü: PlantUML parantez içeren satırı metot sanıyor. | Parantezli alan satırlarına `{field}` öneki eklendi (Delivery, Kitchen, Order History, chassis). |
+| S45 | 17 | Diyagramları kodla karşılaştırırken `docs/services.md` işbirlikleri tablosunda Order'ın `TicketDeclined`'ı dinlediğinin yazmadığı görüldü (16b'de atlanmış). | Satır güncellendi: "`TicketDeclined` (Decline Order Saga, ayrı consumer group)". |
+| S46 | 17 | Outbox/consumer sequence'ında hata dalı (yeniden deneme / DLQ) offset commit'inden sonra çizilmişti; kodda (`_run`) commit, işleme bittikten sonra yapılır. | Sıra düzeltildi: işle → (gerekirse DLQ ya da bekle) → offset commit. |
 
 **Bilinen küçük eksikler**
 - Container açılırken Alembic'in 2 satırlık logu JSON değil, düz metin olarak çıkıyor (uygulama başlamadan önce yazılıyor).
@@ -351,11 +369,11 @@ Sistemde geri dönüş yolu yalnızca müşterinin iptaliydi: restoran siparişi
 ### 3.2 Analiz modeli
 - Kaynak: `docs/domain.md`: analiz domain modeli (isimlerden sınıflar), sistem operasyonları (fiillerden komutlar ve sorgular), kritik operasyonların ön ve son koşulları.
 - Kitabın Böl. 2.1'deki 3 adımlı yöntemi anlatılacak: sistem operasyonlarını bul → servisleri belirle → servis API'lerini ve işbirliklerini belirle.
-- Diyagramlar: use case diyagramı, analiz sınıf diyagramı.
+- Diyagramlar (hazır, Aşama 17): `docs/uml/png/use-case.png`, `analysis-domain.png`.
 
 ### 3.3 Tasarım modeli
 - Kaynak: `docs/messaging.md`: Order, Ticket ve Delivery durum makineleri, saga adımları.
-- Diyagramlar: servis bazında aggregate/sınıf diyagramları, durum makineleri, Create Order, Cancel Order ve Decline Order saga sequence diyagramları.
+- Diyagramlar (hazır, Aşama 17, `docs/uml/png/`): sınıf: `design-order`, `design-kitchen`, `design-accounting`, `design-delivery`, `design-restaurant-consumer`, `design-order-history`, `chassis`; durum makineleri: `state-order`, `state-ticket`, `state-delivery`, `state-payment`; sequence: `seq-create-order`, `seq-cancel-order`, `seq-decline-order`, `seq-courier-release`, `seq-outbox-consumer`.
 - Anlatılacak kitap kavramları: aggregate, domain event, semantic lock, compensatable/pivot/retriable işlemler.
 - Mesajlaşma altyapısı (Aşama 3): mesaj zarfı yapısı (tablo), outbox → polling publisher → Kafka → idempotent consumer akışı için bir sequence diyagramı, lider seçimi (advisory lock) için kısa açıklama. Kaynak: `libs/common/src/fd_common/messaging/`.
 - Teslim garantisi tartışması: at-least-once + idempotent consumer = etkin olarak exactly-once (K52, K53).
@@ -376,7 +394,7 @@ Sistemde geri dönüş yolu yalnızca müşterinin iptaliydi: restoran siparişi
 
 ### 3.4 Mimari tasarım
 - Kaynak: `docs/services.md`: servis listesi, sahip olunan veri, API'ler, işbirlikleri, altyapı bileşenleri.
-- Diyagramlar: bileşen diyagramı (servisler + Kafka + DB'ler + gateway), deployment diyagramı (Docker Compose, network, portlar).
+- Diyagramlar (hazır, Aşama 17): `docs/uml/png/component.png` (servisler + Kafka + DB'ler + gateway + gözlemlenebilirlik), `deployment.png` (Docker Compose, network, volume'lar, portlar).
 - **Kullanılan desenler tablosu** (kitap sayfalarıyla): Microservice architecture, Decompose by business capability, API gateway, Access token, Server-side discovery / 3rd party registration, Messaging, Transactional outbox + polling publisher, Idempotent consumer, Saga (orkestrasyon), Semantic lock, CQRS, Database per service, Microservice chassis, Externalized configuration, Health check API, Log aggregation (JSON log), Distributed tracing, Application metrics, Dead letter channel, Retry / Rate limiting (gateway), Deploy a service as a container.
 - **Cache-aside (Redis):** okuma ve geçersiz kılma akışı (K74–K75), Redis düşükken davranış. Bir sequence diyagramı eklenebilir.
 - **Güvenlik akışı (Access token deseni, s. 354):** istemci → Traefik → ForwardAuth (`/api/auth/verify`) → token geçerliyse `X-User-Id`/`X-User-Role` eklenir → servis rolü kontrol eder. Bunun için bir sequence diyagramı çizilecek; "yumuşak" doğrulama ve header sahteciliğine karşı koruma (K59) anlatılacak.

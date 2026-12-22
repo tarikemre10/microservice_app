@@ -1,0 +1,15 @@
+@startuml state-order
+!include style.iuml
+title Order – State Machine
+hide empty description
+
+[*] -down-> APPROVAL_PENDING : createOrder()
+APPROVAL_PENDING -down-> APPROVED : approve\n(Create Order Saga succeeded)
+APPROVAL_PENDING -right-> REJECTED : reject\n(saga compensated)
+APPROVED -down-> CANCEL_PENDING : begin_cancel (customer)\nbegin_decline (restaurant)
+CANCEL_PENDING -up-> APPROVED : undo_cancel\n(ticket already accepted)
+CANCEL_PENDING -down-> CANCELLED : confirm_cancel
+REJECTED -down-> [*]
+CANCELLED -down-> [*]
+note left of CANCEL_PENDING : semantic lock
+@enduml

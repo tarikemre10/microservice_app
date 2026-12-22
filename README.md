@@ -6,6 +6,8 @@ from *Microservices Patterns* (Chris Richardson).
 
 - Plan and stages: [plan.md](plan.md)
 - Analysis (scenarios, requirements, services, messaging): [docs/](docs/)
+- UML diagrams (use case, domain, design, state machines, sagas, components, deployment):
+  [docs/uml/](docs/uml/), sources in PlantUML, rendered with `make uml`
 - Design decisions, problems and solutions (Turkish): [rapor.md](rapor.md)
 
 ## Architecture
@@ -120,6 +122,7 @@ Ports can be changed in `.env`.
 | `make test` | Unit/service tests: pytest + vitest |
 | `make test-integration` | The same Python tests against the running stack; none may be skipped |
 | `make e2e` | End-to-end: API scenarios (pytest) + UI test (Playwright) |
+| `make uml` | Render the UML diagrams (`docs/uml/*.puml` → `docs/uml/png/`, PlantUML in Docker) |
 
 ## Tests
 
@@ -207,7 +210,7 @@ frontend/         React UI (Vite, TanStack Router/Query, Tailwind, shadcn/ui)
 infra/            Kafka topics, DB init, Traefik middlewares, Prometheus, Grafana
 tests/e2e/        end-to-end API tests through the gateway
 scripts/seed.py   demo data
-docs/             analysis documents
+docs/             analysis documents (docs/uml/: PlantUML sources and PNGs)
 ```
 
 ## Credits

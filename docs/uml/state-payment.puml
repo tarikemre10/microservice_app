@@ -1,0 +1,12 @@
+@startuml state-payment
+!include style.iuml
+title Payment – State Machine
+hide empty description
+
+[*] --> AUTHORIZED : AuthorizeCard\n(card accepted)
+[*] --> DECLINED : AuthorizeCard\n(card ends in 0002)
+AUTHORIZED --> REVERSED : ReverseAuthorization\n(cancel, decline or timeout)
+DECLINED --> [*]
+REVERSED --> [*]
+AUTHORIZED --> [*]
+@enduml

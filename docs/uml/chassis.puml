@@ -1,0 +1,91 @@
+@startuml chassis
+!include style.iuml
+title Shared Chassis (libs/common/fd_common) – Messaging
+
+class Envelope {
+  message_id: str
+  type: str
+  kind: MessageKind
+  source: str
+  occurred_at: datetime
+  payload: dict
+  request_id: str?
+  saga_id: str?
+  reply_to: str?
+  outcome: Outcome?
+  --
+  to_bytes() / from_bytes()
+}
+enum MessageKind {
+  EVENT
+  COMMAND
+  REPLY
+}
+enum Outcome {
+  SUCCESS
+  FAILURE
+}
+class OutboxMessage <<table outbox>> {
+  id: int
+  message_id: str
+  topic: str
+  key: str?
+  type: str
+  kind: str
+  value: JSONB
+  headers: JSONB
+  created_at
+  published_at?
+}
+class ProcessedMessage <<table processed_messages>> {
+  {field} consumer: str  (group)
+  message_id: str
+  processed_at
+}
+class "outbox" as OB <<module>> {
+  publish_event(session, topic, type, payload, key)
+  send_command(session, topic, type, payload, saga_id, reply_to)
+  reply(session, command, outcome, payload)
+}
+class OutboxPublisher {
+  lock_key: int
+  interval: 0.5 s
+  batch_size: 100
+  --
+  is_leader(): bool
+  publish_pending(): int
+}
+class BaseMessageConsumer {
+  group_id: str
+  topics: list[str]
+  max_attempts: 3
+  handlers: dict[type, handler]
+  --
+  on(message_type)  <<decorator>>
+  handle(envelope): bool
+  is_transient(exc): bool
+}
+class MessageConsumer {
+  attach_db(db)
+  is_transient(exc): bool
+}
+class "ProjectionConsumer\n(order_history, MongoDB)" as PC
+
+Envelope --> MessageKind
+Envelope --> Outcome
+OB ..> Envelope : builds
+OB ..> OutboxMessage : INSERT in the\nbusiness transaction
+OutboxPublisher ..> OutboxMessage : polls unpublished rows,\nsends to Kafka
+BaseMessageConsumer <|-- MessageConsumer
+BaseMessageConsumer <|-- PC
+MessageConsumer ..> ProcessedMessage : INSERT … ON CONFLICT\nDO NOTHING
+note right of OutboxPublisher
+  Only one replica publishes:
+  Postgres advisory lock (leader election).
+end note
+note bottom of BaseMessageConsumer
+  Permanent errors: retried max_attempts times, then
+  sent to the dead-letters topic.
+  Transient errors: retried forever with backoff.
+end note
+@enduml

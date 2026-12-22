@@ -1,0 +1,56 @@
+@startuml use-case
+!include style.iuml
+left to right direction
+title Food Delivery – Use Cases
+
+actor Customer
+actor "Restaurant owner" as Owner
+actor Courier
+actor User
+Customer -up-|> User
+Owner -up-|> User
+Courier -up-|> User
+
+rectangle "Food Delivery System" {
+  usecase "Register / log in (U1)" as U1
+
+  usecase "Browse restaurants\nand menus (M1)" as M1
+  usecase "Place order (M2)" as M2
+  usecase "Track order status\nand history (M3)" as M3
+  usecase "Cancel order (M4)" as M4
+
+  usecase "Create restaurant (R1)" as R1
+  usecase "Revise menu (R2)" as R2
+  usecase "Accept order\nwith ready time (R3)" as R3
+  usecase "Report preparing / ready (R4)" as R4
+  usecase "Decline order\nwith reason (R5)" as R5
+
+  usecase "Set availability (K1)" as K1
+  usecase "View assigned delivery (K2)" as K2
+  usecase "Report picked up /\ndelivered (K3)" as K3
+  usecase "Release delivery (K4)" as K4
+
+  usecase "Authorize card" as AUTH
+  usecase "Assign courier" as ASSIGN
+}
+
+User --> U1
+Customer --> M1
+Customer --> M2
+Customer --> M3
+Customer --> M4
+Owner --> R1
+Owner --> R2
+Owner --> R3
+Owner --> R4
+Owner --> R5
+Courier --> K1
+Courier --> K2
+Courier --> K3
+Courier --> K4
+
+M2 ..> AUTH : <<include>>
+R3 ..> ASSIGN : <<include>>
+K4 ..> ASSIGN : <<include>>
+M4 ..> M3 : <<extend>>
+@enduml

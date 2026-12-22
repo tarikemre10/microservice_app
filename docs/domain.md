@@ -5,31 +5,7 @@ Kitabın Bölüm 2.2 yöntemi izlenir. Hikâyelerdeki **isimlerden** domain sın
 ## 1. Analiz domain modeli
 Bu model tüm sistemin ortak sözlüğüdür. Tasarımda her servis bu modelin yalnızca kendi parçasına sahip olur (bkz. `services.md`).
 
-```mermaid
-classDiagram
-    class User { id; email; role }
-    class Consumer { id; name; active }
-    class Restaurant { id; name; address; minimumOrderAmount }
-    class MenuItem { id; name; price }
-    class Order { id; state; deliveryAddress; total }
-    class OrderLineItem { menuItemId; name; price; quantity }
-    class Ticket { id; state; readyBy }
-    class Payment { orderId; amount; cardLast4; state }
-    class Courier { id; name; available }
-    class Delivery { id; state; pickupAddress; deliveryAddress }
-
-    User "1" -- "0..1" Consumer : müşteri profili
-    User "1" -- "0..1" Restaurant : sahibi
-    User "1" -- "0..1" Courier : kurye profili
-    Restaurant "1" *-- "*" MenuItem
-    Consumer "1" -- "*" Order : verir
-    Order "*" -- "1" Restaurant : için
-    Order "1" *-- "1..*" OrderLineItem
-    Order "1" -- "1" Ticket : mutfaktaki karşılığı
-    Order "1" -- "1" Payment : ödeme yetkisi
-    Order "1" -- "0..1" Delivery : teslimatı
-    Delivery "*" -- "0..1" Courier : atanır
-```
+![Analysis domain model](uml/png/analysis-domain.png)
 
 ## 2. Sistem operasyonları
 

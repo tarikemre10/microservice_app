@@ -1,0 +1,48 @@
+@startuml seq-create-order
+!include style.iuml
+title Create Order Saga (orchestration)
+autonumber
+hide footbox
+
+actor Customer
+participant "Traefik" as GW
+participant "Order\n(orchestrator)" as O
+participant Consumer as C
+participant Kitchen as K
+participant Accounting as A
+
+Customer -> GW : POST /api/orders
+GW -> O : forward (X-User-Id)
+O -> O : validate against restaurant replica,\nOrder APPROVAL_PENDING,\nsaga RUNNING, OrderCreated
+O --> Customer : 201 Created (APPROVAL_PENDING)
+
+O ->> C : VerifyConsumer (consumer.commands)
+C -->> O : SUCCESS (order.saga-replies)
+O ->> K : CreateTicket (kitchen.commands)
+K -> K : Ticket CREATE_PENDING
+K -->> O : SUCCESS (ticketId)
+O ->> A : AuthorizeCard (accounting.commands)
+note right of A : pivot transaction
+
+alt card authorized
+  A -> A : Payment AUTHORIZED
+  A -->> O : SUCCESS
+  O ->> K : ApproveTicket
+  K -> K : Ticket AWAITING_ACCEPTANCE
+  K -->> O : SUCCESS
+  O -> O : Order APPROVED,\nOrderApproved, saga COMPLETED
+else card declined (CARD_DECLINED)
+  A -> A : Payment DECLINED
+  A -->> O : FAILURE
+  O ->> K : RejectTicket (compensation)
+  K -> K : Ticket CREATE_REJECTED
+  K -->> O : SUCCESS
+  O -> O : Order REJECTED,\nOrderRejected, saga COMPENSATED
+end
+
+note over O, A
+  Every command, reply and event is written to the sender's outbox
+  in the same transaction as the state change, then published to Kafka.
+  A step without a reply within 30 s is retried or compensated (TimeoutPolicy).
+end note
+@enduml

@@ -1,0 +1,61 @@
+@startuml component
+!include style.iuml
+title Architecture – Components
+skinparam componentStyle rectangle
+
+actor "Customer / Restaurant /\nCourier (browser)" as U
+component "Traefik\n(API gateway)" as GW
+component "Frontend\n(React SPA, nginx)" as FE
+
+package "Microservices (Python, FastAPI, shared chassis fd_common)" as SVC {
+  component "auth" as AUTH
+  component "consumer" as CON
+  component "restaurant" as RES
+  component "order\n(saga orchestrator)" as ORD
+  component "kitchen" as KIT
+  component "accounting" as ACC
+  component "delivery" as DEL
+  component "order-history\n(CQRS view)" as OH
+}
+
+queue "Kafka (KRaft)\n*.events · *.commands ·\norder.saga-replies · dead-letters" as KAFKA
+database "PostgreSQL\n7 databases, one per service\n(+ outbox, processed_messages)" as PG
+database "MongoDB\n(orders view)" as MONGO
+database "Redis\n(menu cache)" as REDIS
+
+package "Observability" as OBS {
+  component "Jaeger" as JAEGER
+  component "Prometheus" as PROM
+  component "Grafana" as GRAF
+}
+
+U -down-> GW : HTTP :8085
+GW -down-> FE : /
+GW -down-> SVC : /api/<service>\n(path prefix)
+GW .right.> AUTH : ForwardAuth\n/api/auth/verify
+
+SVC -down-> KAFKA : events, commands, replies\n(outbox → publisher → consumer)
+AUTH -[hidden]right- CON
+CON -[hidden]right- RES
+RES -[hidden]right- ORD
+KIT -[hidden]right- ACC
+ACC -[hidden]right- DEL
+DEL -[hidden]right- OH
+AUTH -[hidden]down- KIT
+
+SVC -down-> PG : own database only
+OH -down-> MONGO
+RES -down-> REDIS
+
+SVC .left.> JAEGER : traces (OTLP)
+PROM .up.> SVC : scrape /metrics
+PROM .up.> GW : scrape /metrics
+GRAF .right.> PROM
+
+note right of GW
+  Routing by path prefix (Docker labels =
+  service discovery), ForwardAuth (JWT →
+  X-User-Id / X-User-Role), rate limit
+  (login: 10/min), retry
+end note
+@enduml

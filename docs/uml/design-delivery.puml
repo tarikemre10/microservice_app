@@ -1,0 +1,73 @@
+@startuml design-delivery
+!include style.iuml
+title Delivery Service – Design Model
+
+class Delivery <<aggregate root>> {
+  {field} id: str  (= orderId)
+  restaurant_id: str
+  restaurant_name: str?
+  pickup_address: str?
+  delivery_address: str?
+  ready_by: datetime?
+  ready_for_pickup: bool
+  state: DeliveryState
+  courier_id: str?
+  assigned_at / picked_up_at / delivered_at
+  --
+  assign(courier)
+  pick_up(): bool
+  release(): bool
+  deliver(): bool
+}
+class Courier <<aggregate root>> {
+  {field} id: str  (= userId)
+  name: str
+  available: bool
+  current_delivery_id: str?
+  idle_since: datetime
+  --
+  is_free(): bool
+}
+class DeliveryRestaurant <<replica>> {
+  id: str
+  name: str
+  address: str
+}
+class DeliveryOrderAddress <<replica>> {
+  order_id: str
+  delivery_address: str
+}
+enum DeliveryState {
+  WAITING_FOR_COURIER
+  COURIER_ASSIGNED
+  PICKED_UP
+  DELIVERED
+}
+class "assignment" as A <<module>> {
+  lock_assignments(session)
+  assign_courier(session, delivery): Courier?
+  assign_waiting_delivery(session, courier): Delivery?
+}
+class "DeliveryService" as Svc <<service>> {
+  set_availability(courier_id, available)
+  my_deliveries(courier_id)
+  pick_up(courier_id, delivery_id)
+  deliver(courier_id, delivery_id)
+  release(courier_id, delivery_id)
+}
+
+Delivery --> DeliveryState
+Delivery "*" --> "0..1" Courier : courier_id
+Svc ..> A
+Svc ..> Delivery
+Svc ..> Courier
+A ..> Delivery
+A ..> Courier
+Delivery ..> DeliveryRestaurant : pickup address
+Delivery ..> DeliveryOrderAddress : delivery address
+note bottom of A
+  One advisory lock serialises assignments.
+  assign_courier: the courier idle longest.
+  assign_waiting_delivery: the oldest waiting delivery.
+end note
+@enduml

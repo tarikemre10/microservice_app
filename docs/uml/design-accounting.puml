@@ -1,0 +1,33 @@
+@startuml design-accounting
+!include style.iuml
+title Accounting Service – Design Model
+
+class Payment <<aggregate root>> {
+  {field} order_id: str  (PK)
+  consumer_id: str
+  amount: Decimal
+  card_last4: str
+  state: PaymentState
+  decline_reason: str?
+}
+enum PaymentState {
+  AUTHORIZED
+  DECLINED
+  REVERSED
+}
+class "Command handlers" as H <<accounting.commands>> {
+  on_authorize_card(command)
+  on_reverse_authorization(command)
+}
+class "domain" as D <<module>> {
+  authorize(card_last4): (PaymentState, reason?)
+}
+note right of D
+  Simulated provider:
+  cards ending in 0002 are declined
+end note
+
+Payment --> PaymentState
+H ..> Payment : creates / reverses
+H ..> D
+@enduml

@@ -1,0 +1,66 @@
+@startuml design-restaurant-consumer
+!include style.iuml
+title Restaurant, Consumer and Auth Services – Design Model
+
+package "Restaurant Service" {
+  class Restaurant <<aggregate root>> {
+    id: str
+    owner_user_id: str
+    name: str
+    address: str
+    minimum_order_amount: Decimal
+    --
+    sorted_menu(): list[MenuItem]
+  }
+  class MenuItem {
+    id: str
+    name: str
+    price: Decimal
+  }
+  class "RestaurantService" as RS <<service>> {
+    list_restaurants()
+    get_restaurant(id)
+    my_restaurant(owner_id)
+    create_restaurant(owner_id, data)
+    revise_menu(owner_id, id, menu)
+  }
+  note bottom of RS
+    Reads are cached in Redis.
+    Publishes RestaurantCreated, MenuRevised.
+  end note
+}
+
+package "Consumer Service" {
+  class Consumer <<aggregate root>> {
+    {field} id: str  (= userId)
+    name: str
+    email: str
+    active: bool
+  }
+  note bottom of Consumer
+    Created from UserRegistered (role=customer).
+    Answers VerifyConsumer.
+  end note
+}
+
+package "Auth Service" {
+  class User <<aggregate root>> {
+    id: str
+    email: str
+    password_hash: str
+    full_name: str
+    role: customer | restaurant | courier
+  }
+  class "AuthService" as AS <<service>> {
+    register(data)
+    login(email, password): JWT
+    verify_authorization(header)
+  }
+}
+
+Restaurant "1" *-- "*" MenuItem
+RS ..> Restaurant
+AS ..> User
+User ..> Consumer : UserRegistered
+User ..> Restaurant : owner_user_id
+@enduml

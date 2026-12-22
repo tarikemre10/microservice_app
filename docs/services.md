@@ -43,11 +43,22 @@ Servisler birbirine **senkron HTTP çağrısı yapmaz**. Tüm işbirliği Kafka 
 | auth | `UserRegistered` | – |
 | consumer | saga cevapları | `UserRegistered` (müşteri profili oluşturur), saga komutları |
 | restaurant | `RestaurantCreated`, `MenuRevised` | – |
-| order | `Order*` event'leri, saga komutları | `Restaurant*`/`Menu*` (menü kopyası), saga cevapları |
+| order | `Order*` event'leri, saga komutları | `Restaurant*`/`Menu*` (menü kopyası), saga cevapları, `TicketDeclined` (Decline Order Saga, ayrı consumer group) |
 | kitchen | `Ticket*` event'leri, saga cevapları | `RestaurantCreated` (sahiplik), `DeliveryPickedUp`, saga komutları |
 | accounting | saga cevapları | saga komutları |
 | delivery | `Delivery*` event'leri | `UserRegistered` (kurye profili), `RestaurantCreated` (alım adresi), `OrderCreated` (teslimat adresi), `TicketAccepted`, `TicketReadyForPickup` |
 | order-history | – | `Order*`, `Ticket*`, `Delivery*` event'leri |
+
+Servis bazında tasarım (sınıf) diyagramları:
+
+| Servis | Diyagram |
+|---|---|
+| order | ![Order](uml/png/design-order.png) |
+| kitchen | ![Kitchen](uml/png/design-kitchen.png) |
+| accounting | ![Accounting](uml/png/design-accounting.png) |
+| delivery | ![Delivery](uml/png/design-delivery.png) |
+| restaurant, consumer, auth | ![Restaurant, consumer, auth](uml/png/design-restaurant-consumer.png) |
+| order-history | ![Order History](uml/png/design-order-history.png) |
 
 ## 4. Altyapı bileşenleri
 
@@ -61,3 +72,11 @@ Servisler birbirine **senkron HTTP çağrısı yapmaz**. Tüm işbirliği Kafka 
 | Jaeger | Dağıtık izleme (OpenTelemetry, OTLP/gRPC 4317) |
 | Prometheus + Grafana | Metrikler: servislerin `/metrics` ucu ve Traefik kazınır, Grafana'da hazır pano |
 | Frontend (React + nginx) | Müşteri, restoran ve kurye ekranları. Traefik'te `PathPrefix(/) && !PathPrefix(/api)`, öncelik 1: `/api/...` dışındaki her yol nginx'e gider (kapalı bir servisin isteği nginx'e düşmez, gateway 404 döner), nginx bilinmeyen yolları `index.html`'e düşürür (SPA). Arayüz ve API aynı adreste olduğu için CORS yok. |
+
+Bileşen diyagramı:
+
+![Components](uml/png/component.png)
+
+Dağıtım (Docker Compose) diyagramı:
+
+![Deployment](uml/png/deployment.png)

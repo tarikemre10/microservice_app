@@ -30,6 +30,10 @@
 | K3 | Kurye | Siparişi restorandan teslim aldığımı ve müşteriye teslim ettiğimi bildirebilirim. |
 | K4 | Kurye | Bana atanan teslimatı, teslim almadan önce bırakabilirim; teslimat başka bir kuryeye verilir. |
 
+Use case diyagramı:
+
+![Use cases](uml/png/use-case.png)
+
 ## 4. Senaryolar
 
 **S1 – Başarılı sipariş (M2)**

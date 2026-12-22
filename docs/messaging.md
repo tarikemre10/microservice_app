@@ -10,6 +10,10 @@
 
 Tüm mesajlar transactional outbox ile gönderilir. Her mesajın benzersiz bir `message_id`'si vardır; alıcılar aynı mesajı ikinci kez işlemez (idempotent consumer). Kafka mesaj anahtarı aggregate id'sidir, böylece aynı siparişe ait mesajlar sırayla işlenir.
 
+![Transactional outbox and idempotent consumer](uml/png/seq-outbox-consumer.png)
+
+Ortak kütüphanedeki (chassis) sınıflar: ![Chassis](uml/png/chassis.png)
+
 ## 2. Kafka topic'leri
 
 | Topic | İçerik | Yazan |
@@ -49,27 +53,7 @@ Compensation komutları her zaman yeniden gönderilir. Geç gelen cevap, saga ar
 
 Kart iadesi ve ticket reddi tamamlanmadan sipariş `REJECTED` olmaz. Örneğin accounting kapalıysa `ReverseAuthorization` da onu bekler: sipariş beklemede kalır, accounting gelince önce `AuthorizeCard`'ı sonra `ReverseAuthorization`'ı işler (aynı anahtar, aynı partition, sıra korunur), sipariş `REJECTED (SAGA_TIMEOUT)` olur. Uzak compensation'ı olmayan adımda (ör. consumer kapalı) sipariş ~30 sn'de reddedilir.
 
-```mermaid
-sequenceDiagram
-    participant O as Order (orkestratör)
-    participant C as Consumer
-    participant K as Kitchen
-    participant A as Accounting
-    O->>O: Order APPROVAL_PENDING
-    O->>C: VerifyConsumer
-    C-->>O: SUCCESS
-    O->>K: CreateTicket
-    K-->>O: SUCCESS (ticketId)
-    O->>A: AuthorizeCard
-    A-->>O: SUCCESS / FAILURE
-    alt kart onaylandı
-        O->>K: ApproveTicket
-        O->>O: Order APPROVED
-    else kart reddedildi
-        O->>K: RejectTicket
-        O->>O: Order REJECTED
-    end
-```
+![Create Order Saga](uml/png/seq-create-order.png)
 
 ## 4. Cancel Order Saga (orkestrasyon)
 Sadece restoran kabul etmeden önce iptal edilebilir. Kitaptaki *semantic lock* karşı önlemi kullanılır: iptal sürerken sipariş `CANCEL_PENDING`, ticket da `CANCEL_PENDING` durumunda kilitlidir. Bu sırada restoran siparişi kabul edemez.
@@ -84,6 +68,8 @@ Sadece restoran kabul etmeden önce iptal edilebilir. Kitaptaki *semantic lock* 
 
 Zaman aşımında bu saga'nın bütün komutları yeniden gönderilir. İptal müşteri isteğidir; sipariş `CANCEL_PENDING` kilidinde kalır ve katılımcı geri gelince tamamlanır.
 
+![Cancel Order Saga](uml/png/seq-cancel-order.png)
+
 ### Decline Order Saga (restoranın reddi)
 Restoran kabul etmeden önce siparişi bir nedenle reddedebilir (`POST /api/kitchen/tickets/{id}/decline`). Kitchen ticket'ı `DECLINED` yapar ve `TicketDeclined` yayınlar. Order bu event'i kendi consumer group'unda (`order-kitchen-events`) dinler ve bu sagayı başlatır:
 
@@ -97,6 +83,8 @@ Ticket zaten `DECLINED` olduğu için hiçbir adım başarısız olamaz. Müşte
 - Müşterinin Cancel Order Saga'sı ticket'a önce ulaştıysa ticket `CANCEL_PENDING`'dir; ret **409** alır.
 - Ret önce geldiyse `BeginCancelTicket` / `ConfirmCancelTicket` `DECLINED` ticket için SUCCESS döner ("iptal edilecek bir şey yok"); müşterinin iptali `CANCELLED` ile biter. `TicketDeclined` Order'a ulaştığında sipariş `CANCEL_PENDING`/`CANCELLED` olduğu için atlanır.
 - `TicketDeclined`, `ApproveTicketReply`'dan önce gelirse (sipariş hâlâ `APPROVAL_PENDING`) handler geçici hata fırlatır; mesaj beklemeyle yeniden denenir. Bu yüzden `kitchen.events` saga cevaplarından ayrı bir consumer'dadır: bekleme cevapları bloklamaz.
+
+![Decline Order Saga](uml/png/seq-decline-order.png)
 
 ### Uygulama: saga çerçevesi
 Üç saga da Order servisindeki küçük bir çerçeveyle tanımlanır (`services/order/src/order_service/saga/`). Her saga bir adım listesidir; adımda ileri yönde bir komut ya da yerel işlem, geri sarmada bir compensation komutu ya da yerel işlem bulunur. Saga durumu `saga_instances` tablosunda kalıcıdır (hangi adımda, hangi cevabı bekliyor, ileri mi geri mi gidiyor).
@@ -142,40 +130,18 @@ Ticket zaten komutun hedef durumundaysa (komut tekrar geldi) değişiklik yapıl
 ## 6. Durum makineleri
 
 **Order**
-```mermaid
-stateDiagram-v2
-    [*] --> APPROVAL_PENDING
-    APPROVAL_PENDING --> APPROVED : saga başarılı
-    APPROVAL_PENDING --> REJECTED : saga başarısız
-    APPROVED --> CANCEL_PENDING : cancel ya da restoran reddi
-    CANCEL_PENDING --> CANCELLED : iptal onaylandı
-    CANCEL_PENDING --> APPROVED : iptal reddedildi
-```
+![Order state machine](uml/png/state-order.png)
 
 **Ticket**
-```mermaid
-stateDiagram-v2
-    [*] --> CREATE_PENDING
-    CREATE_PENDING --> AWAITING_ACCEPTANCE : ApproveTicket
-    CREATE_PENDING --> CREATE_REJECTED : RejectTicket
-    AWAITING_ACCEPTANCE --> ACCEPTED : restoran kabul etti
-    AWAITING_ACCEPTANCE --> DECLINED : restoran reddetti
-    AWAITING_ACCEPTANCE --> CANCEL_PENDING : BeginCancelTicket
-    CANCEL_PENDING --> CANCELLED : ConfirmCancelTicket
-    ACCEPTED --> PREPARING
-    PREPARING --> READY_FOR_PICKUP
-    READY_FOR_PICKUP --> PICKED_UP : DeliveryPickedUp
-```
+![Ticket state machine](uml/png/state-ticket.png)
 
 **Delivery**
-```mermaid
-stateDiagram-v2
-    [*] --> WAITING_FOR_COURIER : TicketAccepted
-    WAITING_FOR_COURIER --> COURIER_ASSIGNED : müsait kurye bulundu
-    COURIER_ASSIGNED --> PICKED_UP : kurye teslim aldı (ticket hazırsa)
-    COURIER_ASSIGNED --> WAITING_FOR_COURIER : kurye bıraktı (kurye molaya geçer)
-    PICKED_UP --> DELIVERED : kurye teslim etti
-```
+![Delivery state machine](uml/png/state-delivery.png)
+
+Kuryenin teslimatı bırakması: ![Courier release](uml/png/seq-courier-release.png)
+
+**Payment**
+![Payment state machine](uml/png/state-payment.png)
 
 ## 7. Order History'de müşterinin gördüğü durum
 Order History, birden fazla servisin event'lerini birleştirerek müşteriye tek bir durum gösterir. Bu bilgi tek bir servise sorulamaz; CQRS'in gerekçesi budur.

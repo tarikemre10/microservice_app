@@ -1,0 +1,120 @@
+@startuml design-order
+!include style.iuml
+title Order Service – Design Model
+skinparam linetype ortho
+
+package "Order aggregate" {
+  class Order <<aggregate root>> {
+    id: str
+    consumer_id: str
+    restaurant_id: str
+    restaurant_name: str
+    state: OrderState
+    delivery_address: str
+    total: Decimal
+    card_last4: str
+    rejection_reason: str?
+    cancel_rejection_reason: str?
+    decline_reason: str?
+    idempotency_key: str?
+    --
+    approve()
+    reject(reason)
+    begin_cancel()
+    begin_decline(reason)
+    confirm_cancel()
+    undo_cancel(reason)
+  }
+  class OrderLineItem {
+    menu_item_id: str
+    name: str
+    price: Decimal
+    quantity: int
+  }
+  enum OrderState {
+    APPROVAL_PENDING
+    APPROVED
+    REJECTED
+    CANCEL_PENDING
+    CANCELLED
+  }
+}
+
+package "Restaurant replica\n(from restaurant.events)" {
+  class ReplicaRestaurant {
+    id: str
+    name: str
+    minimum_order_amount: Decimal
+    --
+    to_domain(): RestaurantMenu
+  }
+  class ReplicaMenuItem {
+    id: str
+    name: str
+    price: Decimal
+  }
+}
+
+package "Saga orchestration" {
+  class SagaManager {
+    start(session, name, order): SagaInstance
+    handle_reply(session, reply)
+    handle_timeout(session, saga)
+  }
+  class SagaDefinition {
+    name: str
+    steps: tuple[Step]
+  }
+  class Step {
+    name: str
+    invoke: Command?
+    local: LocalAction?
+    compensate: Command?
+    compensate_local: LocalAction?
+    retriable: bool
+    on_timeout: TimeoutPolicy
+  }
+  class Command {
+    topic: str
+    type: str
+    payload(ctx): dict
+  }
+  class SagaInstance <<entity>> {
+    id: str
+    saga_type: str
+    order_id: str
+    step: int
+    compensating: bool
+    state: SagaState
+    expected_reply: str?
+    failure_reason: str?
+    deadline_at: datetime?
+    timeouts: int
+  }
+  class SagaTimeoutWatcher {
+    check_once(): int
+  }
+  enum SagaState {
+    RUNNING
+    COMPLETED
+    COMPENSATED
+    FAILED
+  }
+  enum TimeoutPolicy {
+    RETRY
+    COMPENSATE
+  }
+}
+
+Order "1" *-- "1..*" OrderLineItem
+Order --> OrderState
+ReplicaRestaurant "1" *-- "*" ReplicaMenuItem
+SagaManager o-- "3" SagaDefinition : CREATE_ORDER\nCANCEL_ORDER\nDECLINE_ORDER
+SagaDefinition *-- "1..*" Step
+Step --> "0..2" Command
+SagaManager ..> SagaInstance : persists
+SagaInstance "*" --> "1" Order : order_id
+SagaInstance --> SagaState
+Step --> TimeoutPolicy
+SagaTimeoutWatcher ..> SagaManager : expired sagas
+@enduml
